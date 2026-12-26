@@ -83,39 +83,48 @@ void LevelMeter::mouseDown (const juce::MouseEvent&)
 
 void LevelMeter::paint (juce::Graphics& g)
 {
-    auto area = getLocalBounds();
-    const auto gap = 2;
-    const auto width = (area.getWidth() - gap) / 2;
+    // Works in lengths along the bars and across them, for a meter that stands or lies.
+    const auto isStanding = getHeight() > getWidth();
+    const auto length = isStanding ? getHeight() : getWidth();
+    const auto breadth = isStanding ? getWidth() : getHeight();
+    const auto gap = isStanding ? 2 : 1;
+    const auto barBreadth = (breadth - gap) / 2;
+
+    constexpr int clipLight = 4;
+    const auto scaleLength = length - clipLight - 1;
     const auto warningPosition = te::decibelsToVolumeFaderPosition (-9.0f);
 
-    for (const auto& channel : channels)
+    for (int i = 0; i < (int) channels.size(); ++i)
     {
-        auto bar = area.removeFromLeft (width);
-        area.removeFromLeft (gap);
+        const auto& channel = channels[(size_t) i];
+
+        const auto fill = [&] (int start, int end)
+        {
+            const auto across = i * (barBreadth + gap);
+            g.fillRect (isStanding ? juce::Rectangle<int> (across, length - end, barBreadth, end - start)
+                                   : juce::Rectangle<int> (start, across, end - start, barBreadth));
+        };
+
+        const auto toLength = [scaleLength] (float position) { return juce::roundToInt (juce::jmin (1.0f, position) * (float) scaleLength); };
+        const auto level = toLength (channel.level), warning = toLength (warningPosition), peak = toLength (channel.peak);
 
         g.setColour (channel.hasClipped ? palette::record : palette::outline);
-        g.fillRect (bar.removeFromTop (4));
-        bar.removeFromTop (1);
-
+        fill (length - clipLight, length);
         g.setColour (palette::background);
-        g.fillRect (bar);
-
-        const auto yFor = [&bar] (float position) { return bar.getBottom() - juce::roundToInt (position * (float) bar.getHeight()); };
-        const auto warningY = yFor (warningPosition);
-
+        fill (0, scaleLength);
         g.setColour (palette::meter);
-        g.fillRect (bar.withTop (juce::jmax (warningY, yFor (juce::jmin (1.0f, channel.level)))));
+        fill (0, juce::jmin (level, warning));
 
-        if (channel.level > warningPosition)
+        if (level > warning)
         {
             g.setColour (palette::warning);
-            g.fillRect (bar.withTop (yFor (juce::jmin (1.0f, channel.level))).withBottom (warningY));
+            fill (warning, level);
         }
 
         if (channel.peak > 0.02f)
         {
             g.setColour (channel.peak > warningPosition ? palette::warning : palette::meter);
-            g.fillRect (bar.getX(), yFor (juce::jmin (1.0f, channel.peak)), bar.getWidth(), 1);
+            fill (juce::jmax (0, peak - 1), juce::jmax (1, peak));
         }
     }
 }

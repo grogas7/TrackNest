@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../src/EditCommands.h"
+#include "../src/HostBehaviour.h"
 #include "../src/TestTone.h"
 
 /** An Edit with two empty tracks. It opens no audio device, and keeps its files in a
@@ -18,9 +19,10 @@ class TestEdit final
         juce::File folder;
     };
 
-    struct Behaviour final : public tracktion::EngineBehaviour
+    struct Behaviour final : public HostBehaviour
     {
         bool autoInitialiseDeviceManager() override     { return false; }
+        bool canScanPluginsOutOfProcess() override      { return false; }
     };
 
     struct UI final : public tracktion::UIBehaviour

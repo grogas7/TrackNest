@@ -51,7 +51,10 @@ DevicePanel::DevicePanel (AudioDeviceSettings& s)
         const auto isNone = input.box.getSelectedId() == kNoInputId;
         showResult (settings.setInputDevice (isNone ? juce::String() : input.box.getText()));
     });
-    input.label.setText ("Input (measures latency only, not recorded yet)", juce::dontSendNotification);
+    monitorButton.setTooltip ("Plays audio inputs through their tracks while armed. A microphone near speakers will feed back.");
+    monitorButton.onClick = [this] { settings.setMonitoring (monitorButton.getToggleState()); };
+    addAndMakeVisible (monitorButton);
+
     addRow (sampleRate, "Sample rate", [this] { showResult (settings.setSampleRate (sampleRate.box.getSelectedId())); });
     addRow (bufferSize, "Buffer size", [this] { showResult (settings.setBufferSize (bufferSize.box.getSelectedId())); });
 
@@ -94,7 +97,13 @@ void DevicePanel::resized()
     {
         row->label.setBounds (area.removeFromTop (18));
         row->box.setBounds (area.removeFromTop (metrics::controlHeight));
-        area.removeFromTop (10);
+        area.removeFromTop (row == &input ? 4 : 10);
+
+        if (row == &input)
+        {
+            monitorButton.setBounds (area.removeFromTop (22));
+            area.removeFromTop (8);
+        }
     }
 
     area.removeFromTop (8);
@@ -123,6 +132,7 @@ void DevicePanel::refresh()
     if (settings.getInputDevice().isEmpty())
         input.box.setSelectedId (kNoInputId, juce::dontSendNotification);
 
+    monitorButton.setToggleState (settings.isMonitoring(), juce::dontSendNotification);
     refreshSampleRates();
     refreshBufferSizes();
     refreshLatency();

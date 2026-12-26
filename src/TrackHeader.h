@@ -1,9 +1,10 @@
 #pragma once
 
+#include "AudioInputControl.h"
 #include "Icons.h"
 #include "ParameterSlider.h"
 
-/** A track's name, mute, solo, record arm, gain, plugin count and automation menu. */
+/** A track's name, mute, solo, gain, plugin count, automation menu and inputs. */
 class TrackHeader final : public juce::Component
 {
 public:
@@ -26,8 +27,9 @@ private:
     tracktion::AudioTrack::Ptr track;
 
     juce::Label name, gainText;
-    juce::TextButton muteButton { "M" }, soloButton { "S" }, armButton { "R" }, automationButton { "A" }, pluginsButton;
+    juce::TextButton muteButton { "M" }, soloButton { "S" }, midiArmButton { "MIDI" }, automationButton { "A" }, pluginsButton;
     IconButton removeButton { "Remove track", icons::cross() };
+    AudioInputControl audioInput;
     ParameterSlider gain;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackHeader)

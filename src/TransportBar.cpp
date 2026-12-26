@@ -44,7 +44,7 @@ TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlaybac
     bottomPanelButton.onClick = [this] { if (onToggleBottomPanel != nullptr) onToggleBottomPanel(); };
 
     playButton.setTooltip ("Play or stop (Space)");
-    recordButton.setTooltip ("Record MIDI on the armed tracks (R). Audio recording is not possible yet.");
+    recordButton.setTooltip ("Record on the armed tracks (R)");
     stopButton.setTooltip ("Stop. Press again to return to the start.");
 
     for (auto* button : { &playButton, &stopButton, &recordButton, &loopButton, &undoButton, &redoButton,

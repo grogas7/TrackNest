@@ -26,7 +26,7 @@ namespace metrics
     inline constexpr int gap                = 8;
     inline constexpr int controlHeight      = 28;
     inline constexpr int splitterWidth      = 5;
-    inline constexpr int trackHeight        = 84;
+    inline constexpr int trackHeight        = 97;
     inline constexpr int trackHeaderWidth   = 200;
     inline constexpr int channelStripWidth  = 112;
     inline constexpr int automationLaneHeight = 60;

@@ -61,6 +61,7 @@ void FaderSection::resized()
 ChannelStrip::ChannelStrip (EditCommands& c, te::AudioTrack& t, std::function<void()> showPlugins)
     : commands (c),
       track (&t),
+      audioInput (t),
       sends (c, t),
       fader (c, t.getVolumePlugin(), [this]() -> te::LevelMeasurer*
       {
@@ -83,13 +84,13 @@ ChannelStrip::ChannelStrip (EditCommands& c, te::AudioTrack& t, std::function<vo
         showPlugins();
     };
 
-    inputButton.onClick = [this] { showInputMenu(); };
+    midiInputButton.onClick = [this] { showMidiInputMenu(); };
     outputButton.onClick = [this] { showOutputMenu(); };
 
-    armButton.setTooltip ("Arm for recording MIDI only, and play this track from the keyboard");
-    armButton.setTitle ("Arm");
-    armButton.setColour (juce::TextButton::buttonOnColourId, palette::record);
-    armButton.onClick = [this] { midiInputs::setArmed (*track, ! midiInputs::isArmed (*track)); };
+    midiArmButton.setTooltip ("Arm for recording MIDI, and play this track from the keyboard");
+    midiArmButton.setTitle ("Arm MIDI");
+    midiArmButton.setColour (juce::TextButton::buttonOnColourId, palette::record);
+    midiArmButton.onClick = [this] { midiInputs::setArmed (*track, ! midiInputs::isArmed (*track)); };
 
     muteButton.setTooltip ("Mute");
     muteButton.setTitle ("Mute");
@@ -100,7 +101,7 @@ ChannelStrip::ChannelStrip (EditCommands& c, te::AudioTrack& t, std::function<vo
     soloButton.setTitle ("Solo");
     soloButton.onClick = [this] { commands.setSoloed (*track, ! track->isSolo (false)); };
 
-    for (auto* button : { &pluginsButton, &inputButton, &outputButton, &muteButton, &soloButton, &armButton })
+    for (auto* button : { &pluginsButton, &midiInputButton, &outputButton, &muteButton, &soloButton, &midiArmButton })
     {
         button->setWantsKeyboardFocus (false);
         button->setMouseClickGrabsKeyboardFocus (false);
@@ -108,8 +109,10 @@ ChannelStrip::ChannelStrip (EditCommands& c, te::AudioTrack& t, std::function<vo
     }
 
     // A return track gets its sound from other tracks.
-    inputButton.setVisible (! routing::isReturn (*track));
-    armButton.setVisible (! routing::isReturn (*track));
+    addChildComponent (audioInput);
+
+    for (auto* component : { (juce::Component*) &audioInput, (juce::Component*) &midiInputButton, (juce::Component*) &midiArmButton })
+        component->setVisible (! routing::isReturn (*track));
 
     addAndMakeVisible (sends);
     addAndMakeVisible (fader);
@@ -132,7 +135,8 @@ void ChannelStrip::refresh()
                                                  : names[0] + (names.size() > 1 ? " +" + juce::String (names.size() - 1) : juce::String()));
     pluginsButton.setTooltip (names.isEmpty() ? "Add plugins to this track" : names.joinIntoString ("\n"));
 
-    armButton.setToggleState (midiInputs::isArmed (*track), juce::dontSendNotification);
+    audioInput.refresh();
+    midiArmButton.setToggleState (midiInputs::isArmed (*track), juce::dontSendNotification);
 
     juce::String inputName ("No MIDI in");
 
@@ -140,9 +144,9 @@ void ChannelStrip::refresh()
         if (input.id == midiInputs::getInputID (*track))
             inputName = input.name;
 
-    inputButton.setButtonText (inputName);
-    inputButton.setTitle ("MIDI input: " + inputName);
-    inputButton.setTooltip ("MIDI input: " + inputName + ". Click to change.");
+    midiInputButton.setButtonText (inputName);
+    midiInputButton.setTitle ("MIDI input: " + inputName);
+    midiInputButton.setTooltip ("MIDI input: " + inputName + ". Click to change.");
 
     auto* destination = track->getOutput().getDestinationTrack();
     const auto outputName = destination != nullptr ? destination->getName() : juce::String ("Master");
@@ -154,7 +158,7 @@ void ChannelStrip::refresh()
     repaint();
 }
 
-void ChannelStrip::showInputMenu()
+void ChannelStrip::showMidiInputMenu()
 {
     juce::PopupMenu menu;
     const auto inputs = midiInputs::getAll (track->edit.engine);
@@ -166,7 +170,7 @@ void ChannelStrip::showInputMenu()
     for (int i = 0; i < inputs.size(); ++i)
         menu.addItem (i + 2, inputs[i].name, canChange, inputs[i].id == current);
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputButton),
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (midiInputButton),
                         [safeThis = SafePointer (this), inputs] (int result)
     {
         if (safeThis != nullptr && result > 0)
@@ -232,14 +236,18 @@ void ChannelStrip::resized()
     area.removeFromTop (kRowGap);
 
     auto buttons = area.removeFromBottom (kRowHeight + 2);
-    const auto buttonWidth = buttons.getWidth() / (armButton.isVisible() ? 3 : 2);
-    muteButton.setBounds (buttons.removeFromLeft (buttonWidth).reduced (1, 0));
-    soloButton.setBounds (buttons.removeFromLeft (buttonWidth).reduced (1, 0));
-    armButton.setBounds (buttons.reduced (1, 0));
+    muteButton.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2).reduced (1, 0));
+    soloButton.setBounds (buttons.reduced (1, 0));
     area.removeFromBottom (kRowGap);
     outputButton.setBounds (area.removeFromBottom (kRowHeight));
     area.removeFromBottom (2);
-    inputButton.setBounds (area.removeFromBottom (kRowHeight));
+
+    auto midi = area.removeFromBottom (kRowHeight);
+    midiArmButton.setBounds (midi.removeFromLeft (36));
+    midi.removeFromLeft (3);
+    midiInputButton.setBounds (midi);
+    area.removeFromBottom (2);
+    audioInput.setBounds (area.removeFromBottom (AudioInputControl::kHeight));
     area.removeFromBottom (kRowGap);
 
     fader.setBounds (area);

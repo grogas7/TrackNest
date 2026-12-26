@@ -39,6 +39,8 @@ juce_add_gui_app(DAW
 set(DAW_SOURCES
     src/main.cpp
     src/AudioDeviceSettings.cpp
+    src/AudioInputControl.cpp
+    src/AudioInputs.cpp
     src/Automation.cpp
     src/AutomationLane.cpp
     src/ChannelStrip.cpp
@@ -47,12 +49,12 @@ set(DAW_SOURCES
     src/DevicePanel.cpp
     src/EditCommands.cpp
     src/EditWatcher.cpp
+    src/HostBehaviour.cpp
     src/Icons.cpp
     src/KeyboardPanel.cpp
     src/LevelMeter.cpp
     src/MainComponent.cpp
     src/MidiInputs.cpp
-    src/MidiRecorder.cpp
     src/MixerPanel.cpp
     src/NativeTitleBar.cpp
     src/NoteGrid.cpp
@@ -64,6 +66,7 @@ set(DAW_SOURCES
     src/PluginPanel.cpp
     src/PluginScanner.cpp
     src/PluginWindow.cpp
+    src/Recorder.cpp
     src/Routing.cpp
     src/SendList.cpp
     src/TestTone.cpp
@@ -71,12 +74,14 @@ set(DAW_SOURCES
     src/TimelineView.cpp
     src/TrackArea.cpp
     src/TrackHeader.cpp
+    src/TrackInputs.cpp
     src/TransportBar.cpp)
 
 # The tests are part of the debug app, so that JUCE and Tracktion, which take minutes
 # to compile, do not have to be built a second time for a test program.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     list(APPEND DAW_SOURCES
+        tests/AudioRecordingTests.cpp
         tests/AutomationTests.cpp
         tests/EditCommandsTests.cpp
         tests/MidiTests.cpp

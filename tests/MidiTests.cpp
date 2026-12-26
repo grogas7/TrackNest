@@ -1,9 +1,9 @@
 #include "TestEdit.h"
 
 #include "../src/MidiInputs.h"
-#include "../src/MidiRecorder.h"
 #include "../src/NoteGrid.h"
 #include "../src/PluginChain.h"
+#include "../src/Recorder.h"
 
 namespace te = tracktion;
 
@@ -194,7 +194,7 @@ private:
         auto& track = t.track (0);
         addSynth (t, 0);
         t.edit->getTransport().ensureContextAllocated();
-        MidiRecorder recorder (*t.edit);
+        Recorder recorder (*t.edit);
 
         expect (recorder.start().failed(), "nothing is armed");
         midiInputs::setArmed (track, true);

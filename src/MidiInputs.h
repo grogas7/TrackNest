@@ -1,20 +1,13 @@
 #pragma once
 
-#include <tracktion_engine/tracktion_engine.h>
+#include "TrackInputs.h"
 
-#include <optional>
-
-/** Which MIDI input each track listens to and whether it is armed. Tracktion keeps both in
-    the Edit, but not in the undo history.
-
-    An armed track plays what comes in, and records it when recording is on.
+/** The MIDI input of each track. An armed track plays what comes in, and records it when
+    recording is on.
 */
 namespace midiInputs
 {
-    struct Input
-    {
-        juce::String id, name;
-    };
+    using trackInputs::Input;
 
     /** The first is every input at once, and is there even with nothing connected. The
         on-screen keyboard plays into that one.
@@ -32,9 +25,6 @@ namespace midiInputs
     /** Connects a track without an input to all of them. */
     void setArmed (tracktion::AudioTrack&, bool);
     bool isAnyArmed (tracktion::Edit&);
-
-    /** When recording onto the track began, if it is being recorded. */
-    std::optional<tracktion::TimePosition> getRecordingStart (tracktion::AudioTrack&);
 
     /** Plays a note as if it came from a connected keyboard. */
     void sendMessage (tracktion::Engine&, const juce::MidiMessage&);

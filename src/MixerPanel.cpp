@@ -44,16 +44,25 @@ MixerPanel::MixerPanel (EditCommands& c)
     addAndMakeVisible (master);
 
     commands.addChangeListener (this);
+    commands.getEdit().engine.getDeviceManager().addChangeListener (this);
     refresh();
 }
 
 MixerPanel::~MixerPanel()
 {
+    commands.getEdit().engine.getDeviceManager().removeChangeListener (this);
     commands.removeChangeListener (this);
 }
 
-void MixerPanel::changeListenerCallback (juce::ChangeBroadcaster*)
+void MixerPanel::changeListenerCallback (juce::ChangeBroadcaster* source)
 {
+    // The inputs that tracks can use have changed.
+    if (source != &commands)
+    {
+        refresh();
+        return;
+    }
+
     for (auto* strip : strips)
         strip->repaint();
 }

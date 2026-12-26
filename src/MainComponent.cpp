@@ -71,8 +71,10 @@ MainComponent::MainComponent (PlaybackSession& s)
     browserPlaceholder.setBorderSize (juce::BorderSize<int> (metrics::padding));
     addAndMakeVisible (browserPlaceholder);
 
-    // Puts what was just played in the piano roll.
+    // Shows what was just recorded, and puts notes in the piano roll.
     session.getRecorder().onClipRecorded = [this] (auto& clip) { commands.getSelection().selectOnly (clip); };
+
+    session.getRecorder().onWarning = [] (const auto& message) { showError (message); };
 
     timeline.onShowPlugins = [this] { showPlugins(); };
     timeline.onEditNotes = [this] { showBottomTab (pianoRollTab); };
@@ -104,6 +106,7 @@ MainComponent::MainComponent (PlaybackSession& s)
 MainComponent::~MainComponent()
 {
     session.getRecorder().onClipRecorded = nullptr;
+    session.getRecorder().onWarning = nullptr;
     menuBar.setModel (nullptr);
 }
 
@@ -274,7 +277,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
                                                                                                 info.addDefaultKeypress (KeyPress::F5Key, 0); break;
         case insertMidiClip:    describe ("Insert MIDI clip", "Track", commands.getCurrentTrack() != nullptr);
                                                                                                 info.addDefaultKeypress ('m', ctrl); break;
-        case toggleRecord:      describe ("Record MIDI", "Transport", true);                    info.addDefaultKeypress ('r', 0); break;
+        case toggleRecord:      describe ("Record", "Transport", true);                         info.addDefaultKeypress ('r', 0); break;
         case toggleMixer:       describe ("Mixer", "View", true);                               info.setTicked (isBottomTabShown (mixerTab));
                                                                                                 info.addDefaultKeypress (KeyPress::F3Key, 0); break;
         default:                break;

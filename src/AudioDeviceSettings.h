@@ -61,6 +61,11 @@ public:
     juce::Result setBufferSize (int);
 
     //==============================================================================
+    /** Whether tracks armed for audio play their input too. Off to begin with. */
+    bool isMonitoring() const;
+    void setMonitoring (bool);
+
+    //==============================================================================
     /** Sends a change message whenever the device or its settings change. */
     juce::ChangeBroadcaster& getChangeBroadcaster() const;
 
@@ -69,6 +74,7 @@ public:
 private:
     juce::AudioDeviceManager& getManager() const;
     juce::String findDeviceOrDefault (const juce::String& name, bool isInput) const;
+    juce::String open (const juce::AudioDeviceManager::AudioDeviceSetup&);
     juce::Result change (const std::function<juce::String()>&);
     juce::Result changeSetup (const std::function<void (juce::AudioDeviceManager::AudioDeviceSetup&)>&);
 

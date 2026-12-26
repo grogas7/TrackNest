@@ -361,7 +361,7 @@ void PluginPanel::showAddMenu()
         else
         {
             safeThis->session.addBuiltInSynth (*safeThis->track);
-            safeThis->status.setText ("Added the 4OSC synth. Arm the track to play it.", juce::dontSendNotification);
+            safeThis->status.setText ("Added the 4OSC synth. Press MIDI on the track to play it.", juce::dontSendNotification);
         }
     });
 }

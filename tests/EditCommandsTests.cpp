@@ -204,6 +204,19 @@ private:
         p.commands.undo();
         expectEquals (p.commands.getTracks().size(), 2);
 
+        beginTest ("What Tracktion tidies up after a step belongs to that step");
+        {
+            TestEdit own;
+            own.addTone (0, 0.0);
+
+            // With a message loop running, Tracktion moves a new clip in front of the plugins.
+            auto state = own.track (0).state;
+            state.moveChild (state.indexOf (own.clip (0, 0).state), 0, &own.edit->getUndoManager());
+            own.commands.undo();
+            expectEquals (own.numClips (0), 0, "one undo removes the clip");
+            expect (! own.commands.canUndo());
+        }
+
         beginTest ("Cut");
         p.commands.getSelection().selectOnly (p.clip (0, 0));
         p.commands.cutSelectedClips();

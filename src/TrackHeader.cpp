@@ -11,6 +11,7 @@ namespace te = tracktion;
 TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void()> showPlugins)
     : commands (c),
       track (&t),
+      audioInput (t),
       gain (c)
 {
     name.setFont (fonts::body());
@@ -30,10 +31,10 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
     soloButton.setTitle ("Solo");
     soloButton.onClick = [this] { commands.setSoloed (*track, ! track->isSolo (false)); };
 
-    armButton.setTooltip ("Arm for recording MIDI only, and play this track from the keyboard");
-    armButton.setTitle ("Arm");
-    armButton.setColour (juce::TextButton::buttonOnColourId, palette::record);
-    armButton.onClick = [this]
+    midiArmButton.setTooltip ("Arm for recording MIDI, and play this track from the keyboard");
+    midiArmButton.setTitle ("Arm MIDI");
+    midiArmButton.setColour (juce::TextButton::buttonOnColourId, palette::record);
+    midiArmButton.onClick = [this]
     {
         commands.setCurrentTrack (*track);
         midiInputs::setArmed (*track, ! midiInputs::isArmed (*track));
@@ -60,7 +61,7 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
         });
     };
 
-    for (juce::Button* button : { (juce::Button*) &muteButton, (juce::Button*) &soloButton, (juce::Button*) &armButton,
+    for (juce::Button* button : { (juce::Button*) &muteButton, (juce::Button*) &soloButton, (juce::Button*) &midiArmButton,
                                   (juce::Button*) &automationButton, (juce::Button*) &pluginsButton, (juce::Button*) &removeButton })
     {
         button->setWantsKeyboardFocus (false);
@@ -73,7 +74,9 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
     addAndMakeVisible (gain);
 
     // A return track gets its sound from other tracks.
-    armButton.setVisible (! routing::isReturn (*track));
+    addChildComponent (audioInput);
+    audioInput.setVisible (! routing::isReturn (*track));
+    midiArmButton.setVisible (! routing::isReturn (*track));
 
     gainText.setFont (fonts::caption());
     gainText.setColour (juce::Label::textColourId, palette::mutedText);
@@ -94,7 +97,8 @@ void TrackHeader::refresh()
     muteButton.setToggleState (track->isMuted (false), juce::dontSendNotification);
     soloButton.setToggleState (track->isSolo (false), juce::dontSendNotification);
 
-    armButton.setToggleState (midiInputs::isArmed (*track), juce::dontSendNotification);
+    audioInput.refresh();
+    midiArmButton.setToggleState (midiInputs::isArmed (*track), juce::dontSendNotification);
 
     const auto numPlugins = pluginChain::getUserPlugins (*track).size();
     pluginsButton.setButtonText ("FX " + juce::String (numPlugins));
@@ -182,27 +186,33 @@ void TrackHeader::paint (juce::Graphics& g)
 
 void TrackHeader::resized()
 {
-    auto area = getLocalBounds().reduced (metrics::gap, 6);
+    constexpr int gap = 2;
+    auto area = getLocalBounds().reduced (metrics::gap, 4);
 
-    auto top = area.removeFromTop (24);
-    removeButton.setBounds (top.removeFromRight (20).withSizeKeepingCentre (20, 20));
+    auto top = area.removeFromTop (20);
+    removeButton.setBounds (top.removeFromRight (20));
     name.setBounds (top);
+    area.removeFromTop (gap);
 
-    area.removeFromTop (2);
-    auto buttons = area.removeFromTop (22);
-    muteButton.setBounds (buttons.removeFromLeft (28));
-    buttons.removeFromLeft (4);
-    soloButton.setBounds (buttons.removeFromLeft (28));
-    buttons.removeFromLeft (4);
-    armButton.setBounds (buttons.removeFromLeft (28));
-    buttons.removeFromLeft (4);
-    automationButton.setBounds (buttons.removeFromLeft (28));
-    buttons.removeFromLeft (4);
+    auto buttons = area.removeFromTop (20);
+
+    for (auto* button : { &muteButton, &soloButton, &automationButton })
+    {
+        button->setBounds (buttons.removeFromLeft (28));
+        buttons.removeFromLeft (4);
+    }
+
     pluginsButton.setBounds (buttons.removeFromLeft (52));
+    area.removeFromTop (gap);
 
-    area.removeFromTop (2);
+    auto inputs = area.removeFromTop (AudioInputControl::kHeight);
+    midiArmButton.setBounds (inputs.removeFromRight (46));
+    inputs.removeFromRight (4);
+    audioInput.setBounds (inputs);
+    area.removeFromTop (gap);
+
     gainText.setBounds (area.removeFromRight (56));
-    gain.setBounds (area.removeFromTop (20));
+    gain.setBounds (area.removeFromTop (18));
 }
 
 void TrackHeader::mouseDown (const juce::MouseEvent&)

@@ -88,8 +88,9 @@ void EditCommands::perform (const juce::String& name, const std::function<void()
     beginStep (name);
     change();
 
-    // Closes the step, so that nothing that follows can be added to it.
-    edit.getUndoManager().beginNewTransaction();
+    // The step stays open until the next one begins. When clips or tracks are added or
+    // moved, Tracktion puts them in order a moment later, with undo. In a step of its own,
+    // that would be an undo that appears to do nothing.
 }
 
 //==============================================================================

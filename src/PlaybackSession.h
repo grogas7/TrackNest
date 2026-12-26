@@ -2,8 +2,8 @@
 
 #include "AudioDeviceSettings.h"
 #include "MidiInputs.h"
-#include "MidiRecorder.h"
 #include "PluginScanner.h"
+#include "Recorder.h"
 
 #include <tracktion_engine/tracktion_engine.h>
 
@@ -14,16 +14,16 @@
     Message thread only. Nothing here runs on the audio thread: the transport and
     Edit are Tracktion's, and Tracktion passes changes to its audio callback.
 */
-class PlaybackSession final
+class PlaybackSession final : private juce::ChangeListener
 {
 public:
     /** Opens the audio device last chosen, or the system default, and builds the Edit. */
     PlaybackSession();
-    ~PlaybackSession();
+    ~PlaybackSession() override;
 
     void togglePlayback();
 
-    /** Starts recording MIDI, or stops it and keeps playing. */
+    /** Starts recording on the armed tracks, or stops it and keeps playing. */
     juce::Result toggleRecording();
 
     /** Loads a plugin and puts it at the end of the track's chain, or at the start if it
@@ -45,18 +45,19 @@ public:
     tracktion::Edit& getEdit()                  { return *edit; }
     AudioDeviceSettings& getAudioDevice()       { return audioDevice; }
     PluginScanner& getPluginScanner()           { return pluginScanner; }
-    MidiRecorder& getRecorder()                 { return *recorder; }
+    Recorder& getRecorder()                     { return *recorder; }
 
 private:
     void insertPlugin (tracktion::AudioTrack&, tracktion::Plugin::Ptr, bool isInstrument);
     void leaveWindowsSynthClosed();
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     // The others refer to the engine, so it must be declared first.
     tracktion::Engine engine;
     AudioDeviceSettings audioDevice { engine };
     PluginScanner pluginScanner { engine };
     std::unique_ptr<tracktion::Edit> edit;
-    std::unique_ptr<MidiRecorder> recorder;
+    std::unique_ptr<Recorder> recorder;
     std::unique_ptr<MidiDeviceWatcher> midiDeviceWatcher;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlaybackSession)

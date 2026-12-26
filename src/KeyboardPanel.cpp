@@ -61,7 +61,7 @@ void KeyboardPanel::timerCallback()
 {
     hint.setText (midiInputs::isAnyArmed (commands.getEdit())
                       ? "Click the keys, or click once and play with A W S E D F T G Y H U J K."
-                      : "Press R on a track with an instrument to hear and record this keyboard.",
+                      : "Press MIDI on a track with an instrument to hear and record this keyboard.",
                   juce::dontSendNotification);
 }
 

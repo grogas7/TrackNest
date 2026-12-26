@@ -1,5 +1,7 @@
 #include "PlaybackSession.h"
 
+#include "AudioInputs.h"
+#include "HostBehaviour.h"
 #include "Log.h"
 #include "PluginChain.h"
 #include "PluginWindow.h"
@@ -7,21 +9,8 @@
 
 namespace te = tracktion;
 
-namespace
-{
-
-class HostBehaviour final : public te::EngineBehaviour
-{
-public:
-    // Needs the matching check at the start of DawApplication::initialise().
-    bool canScanPluginsOutOfProcess() override      { return true; }
-};
-
-} // namespace
-
 // Constructing the Engine also opens the audio devices. Inputs are opened too,
-// because without one there is no input latency to report. No audio is recorded or
-// monitored: only MIDI inputs are assigned to tracks.
+// ready to record from, and because without one there is no input latency to report.
 PlaybackSession::PlaybackSession()
     : engine (JUCE_APPLICATION_NAME_STRING,
               std::make_unique<PluginWindowProvider>(),
@@ -48,10 +37,16 @@ PlaybackSession::PlaybackSession()
     // prepared as they are added, instead of holding up the start of playback.
     edit->getTransport().ensureContextAllocated();
 
-    recorder = std::make_unique<MidiRecorder> (*edit);
+    recorder = std::make_unique<Recorder> (*edit);
     midiDeviceWatcher = std::make_unique<MidiDeviceWatcher> (*edit);
 
-    // The starting tracks are not something to undo.
+    // Tracktion lists the inputs again whenever the device changes.
+    audioInputs::applySettings (engine);
+    engine.getDeviceManager().addChangeListener (this);
+
+    // The starting tracks are not something to undo. Tracktion would put them in order
+    // later, which is, so have that done first.
+    te::TrackList::sortTracksByType (edit->state, nullptr);
     edit->getUndoManager().clearUndoHistory();
 
     pluginScanner.start (PluginScanner::Scope::newOrChanged);
@@ -59,6 +54,7 @@ PlaybackSession::PlaybackSession()
 
 PlaybackSession::~PlaybackSession()
 {
+    engine.getDeviceManager().removeChangeListener (this);
     edit->getTransport().stop (false, true);
     midiDeviceWatcher.reset();
     recorder.reset();
@@ -80,6 +76,11 @@ void PlaybackSession::leaveWindowsSynthClosed()
     engine.getPropertyStorage().setXmlPropertyItem (te::SettingID::midiout,
                                                     "Microsoft GS Wavetable Synth", properties);
    #endif
+}
+
+void PlaybackSession::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    audioInputs::applySettings (engine);
 }
 
 void PlaybackSession::togglePlayback()

@@ -36,6 +36,7 @@ private:
 
     juce::Label title, latencyTitle, latencyValue, latencyDetail, sharing, message;
     Row mode, output, input, sampleRate, bufferSize;
+    juce::ToggleButton monitorButton { "Hear armed inputs (use headphones)" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DevicePanel)
 };

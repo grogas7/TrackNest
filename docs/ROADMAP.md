@@ -152,6 +152,28 @@ Done when:
 
 
 
+## M5b — Audio Recording
+
+Status: done on Windows (2026-12-27). macOS is not verified.
+
+Goal: Record a microphone or instrument onto a track.
+
+Tasks:
+
+- Audio input and arming per track, separate from MIDI, with an input level meter.
+
+- Record into clips from stop, during playback and in a loop, as one undo step.
+
+- Recordings go to `Recordings` in the app's data folder until projects have their own.
+
+- Monitoring that is off by default.
+
+Done when:
+
+- Arming an input and pressing Record makes a clip with a waveform that plays back.
+
+
+
 ## M6 — Project Persistence
 
 Goal: Save, reopen, and resume projects.
@@ -159,6 +181,8 @@ Goal: Save, reopen, and resume projects.
 Tasks:
 
 - Save/load `Edit` via Tracktion's native XML format.
+
+- Copy or move recordings into the project's folder.
 
 - Recent files, app preferences, keyboard shortcuts.
 

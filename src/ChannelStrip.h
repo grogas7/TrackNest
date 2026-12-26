@@ -1,6 +1,6 @@
 #pragma once
 
-#include "LevelMeter.h"
+#include "AudioInputControl.h"
 #include "ParameterSlider.h"
 #include "SendList.h"
 
@@ -39,14 +39,15 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
-    void showInputMenu();
+    void showMidiInputMenu();
     void showOutputMenu();
 
     EditCommands& commands;
     tracktion::AudioTrack::Ptr track;
 
     juce::Label name;
-    juce::TextButton pluginsButton, inputButton, outputButton, muteButton { "M" }, soloButton { "S" }, armButton { "R" };
+    juce::TextButton pluginsButton, midiInputButton, outputButton, muteButton { "M" }, soloButton { "S" }, midiArmButton { "MIDI" };
+    AudioInputControl audioInput;
     SendList sends;
     FaderSection fader;
 

@@ -28,7 +28,7 @@ private:
 
     IconButton playButton { "Play", icons::play() },
                stopButton { "Stop", icons::stop() },
-               recordButton { "Record MIDI", icons::record() },
+               recordButton { "Record", icons::record() },
                loopButton { "Loop", icons::loop() },
                undoButton { "Undo", icons::undo() },
                redoButton { "Redo", icons::redo() },

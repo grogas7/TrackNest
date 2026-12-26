@@ -1,5 +1,6 @@
 #include "AudioDeviceSettings.h"
 
+#include "AudioInputs.h"
 #include "Log.h"
 
 #include <memory>
@@ -141,7 +142,7 @@ juce::Result AudioDeviceSettings::setMode (const juce::String& mode)
         setup.outputDeviceName = findDeviceOrDefault (previous.outputDeviceName, false);
         setup.inputDeviceName = choseNoInput ? juce::String()
                                              : findDeviceOrDefault (previous.inputDeviceName, true);
-        return manager.setAudioDeviceSetup (setup, true);
+        return open (setup);
     });
 }
 
@@ -174,7 +175,20 @@ juce::Result AudioDeviceSettings::changeSetup (const std::function<void (juce::A
     auto setup = getManager().getAudioDeviceSetup();
     edit (setup);
 
-    return change ([this, &setup] { return getManager().setAudioDeviceSetup (setup, true); });
+    return change ([this, &setup] { return open (setup); });
+}
+
+juce::String AudioDeviceSettings::open (const juce::AudioDeviceManager::AudioDeviceSetup& setup)
+{
+    auto error = getManager().setAudioDeviceSetup (setup, true);
+
+    // The input and output are opened together, in the same mode. Some microphones work in
+    // shared mode only, and then it helps to know that the output was not to blame.
+    if (error.containsIgnoreCase ("input device") && setup.inputDeviceName.isNotEmpty())
+        error = "The input \"" + setup.inputDeviceName + "\" cannot be used in the mode " + getMode()
+              + ". Choose another input, or None, and try again. (" + error + ")";
+
+    return error;
 }
 
 juce::Result AudioDeviceSettings::change (const std::function<juce::String()>& makeChange)
@@ -216,6 +230,10 @@ juce::Result AudioDeviceSettings::change (const std::function<juce::String()>& m
     logStatus();
     return error.isEmpty() ? juce::Result::ok() : juce::Result::fail (error);
 }
+
+//==============================================================================
+bool AudioDeviceSettings::isMonitoring() const                { return audioInputs::isMonitoring (engine); }
+void AudioDeviceSettings::setMonitoring (bool shouldMonitor)  { audioInputs::setMonitoring (engine, shouldMonitor); }
 
 //==============================================================================
 void AudioDeviceSettings::logStatus() const

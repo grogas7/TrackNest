@@ -1,8 +1,8 @@
 #include "TrackArea.h"
 
 #include "DarkLookAndFeel.h"
-#include "MidiInputs.h"
 #include "Routing.h"
+#include "TrackInputs.h"
 #include "TrackRows.h"
 
 #include <algorithm>
@@ -229,7 +229,7 @@ void TrackArea::paintOverChildren (juce::Graphics& g)
 
     for (int i = 0; i < tracks.size(); ++i)
     {
-        const auto start = midiInputs::getRecordingStart (*tracks[i]);
+        const auto start = trackInputs::getRecordingStart (*tracks[i]);
 
         if (! start.has_value())
             continue;

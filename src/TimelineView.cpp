@@ -124,11 +124,13 @@ TimelineView::TimelineView (EditCommands& c)
     addAndMakeVisible (*playhead);
 
     commands.addChangeListener (this);
+    commands.getEdit().engine.getDeviceManager().addChangeListener (this);
     refresh();
 }
 
 TimelineView::~TimelineView()
 {
+    commands.getEdit().engine.getDeviceManager().removeChangeListener (this);
     commands.removeChangeListener (this);
     scrollBar.removeListener (this);
 }
@@ -230,8 +232,15 @@ void TimelineView::refresh()
     updateScrollBar();
 }
 
-void TimelineView::changeListenerCallback (juce::ChangeBroadcaster*)
+void TimelineView::changeListenerCallback (juce::ChangeBroadcaster* source)
 {
+    // The inputs that tracks can use have changed.
+    if (source != &commands)
+    {
+        refresh();
+        return;
+    }
+
     for (auto* header : headers)
         header->repaint();
 
