@@ -1,22 +1,18 @@
 #include "PluginPanel.h"
 
-#include "DarkLookAndFeel.h"
+#include "Icons.h"
+#include "PluginAdding.h"
 #include "PluginChain.h"
+#include "TrackColours.h"
+#include "Widgets.h"
 
 namespace te = tracktion;
 
 namespace
 {
 
-constexpr int kStripHeight = 66;
-constexpr int kStripGap = 6;
-
-// Keeps the spacebar with the window rather than the last button clicked.
-void keepFocusAway (juce::Button& button)
-{
-    button.setWantsKeyboardFocus (false);
-    button.setMouseClickGrabsKeyboardFocus (false);
-}
+constexpr int kStripHeight = 34;
+constexpr int kStripGap = 4;
 
 } // namespace
 
@@ -28,20 +24,23 @@ public:
     Strip (PluginPanel& p, te::Plugin& e)
         : panel (p), plugin (&e)
     {
-        name.setText (plugin->getName(), juce::dontSendNotification);
-        name.setFont (fonts::body());
+        widgets::style (name, fonts::body(), Token::text);
         name.setInterceptsMouseClicks (false, false);
         addAndMakeVisible (name);
 
+        editorButton.setTooltip ("Open the plugin's own window");
         editorButton.onClick = [this] { plugin->showWindowExplicitly(); };
+        bypassButton.setTooltip ("Switch the plugin on or off");
+        bypassButton.setIconToken (Token::mutedText);
         bypassButton.onClick = [this] { panel.commands.setPluginBypassed (*plugin, plugin->isEnabled()); };
 
         // This strip goes when the chain updates, which happens later.
+        removeButton.setIconToken (Token::secondaryText);
         removeButton.onClick = [this] { panel.commands.removePlugin (*plugin); };
 
-        for (auto* button : { &editorButton, &bypassButton, &removeButton })
+        for (juce::Button* button : { (juce::Button*) &editorButton, (juce::Button*) &bypassButton, (juce::Button*) &removeButton })
         {
-            keepFocusAway (*button);
+            widgets::keepFocusAway (*button);
             addAndMakeVisible (button);
         }
 
@@ -57,9 +56,10 @@ public:
         editorButton.setEnabled (instance != nullptr && instance->hasEditor());
         isMissing = external != nullptr && external->isMissing();
 
-        bypassButton.setToggleState (! plugin->isEnabled(), juce::dontSendNotification);
+        // Lit while the plugin is on.
+        bypassButton.setToggleState (plugin->isEnabled() && ! isMissing, juce::dontSendNotification);
         name.setText (plugin->getName() + (isMissing ? " (not found)" : ""), juce::dontSendNotification);
-        name.setColour (juce::Label::textColourId, isMissing ? palette::warning : plugin->isEnabled() ? palette::text : palette::mutedText);
+        theme::setTextToken (name, isMissing ? Token::warning : plugin->isEnabled() ? Token::text : Token::mutedText);
         repaint();
     }
 
@@ -68,22 +68,24 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        const auto isSelected = panel.selected == plugin.get();
         const auto box = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (palette::control);
+        g.setColour (isSelected ? palette::raised().interpolatedWith (palette::selection(), 0.35f) : palette::raised());
         g.fillRoundedRectangle (box, 4.0f);
-        g.setColour (panel.selected == plugin.get() ? palette::accent : palette::outline);
+        g.setColour (isSelected ? palette::accent() : palette::border());
         g.drawRoundedRectangle (box, 4.0f, 1.0f);
     }
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (6);
-        name.setBounds (area.removeFromTop (24));
-
-        const auto width = area.getWidth() / 3;
-        editorButton.setBounds (area.removeFromLeft (width).reduced (1, 0));
-        bypassButton.setBounds (area.removeFromLeft (width).reduced (1, 0));
-        removeButton.setBounds (area.reduced (1, 0));
+        auto area = getLocalBounds().reduced (5, 5);
+        bypassButton.setBounds (area.removeFromLeft (24));
+        area.removeFromLeft (5);
+        removeButton.setBounds (area.removeFromRight (22));
+        area.removeFromRight (3);
+        editorButton.setBounds (area.removeFromRight (56));
+        area.removeFromRight (5);
+        name.setBounds (area);
     }
 
     void mouseDown (const juce::MouseEvent&) override
@@ -91,12 +93,20 @@ public:
         panel.select (plugin.get());
     }
 
+    void mouseDoubleClick (const juce::MouseEvent&) override
+    {
+        if (editorButton.isEnabled())
+            plugin->showWindowExplicitly();
+    }
+
 private:
     PluginPanel& panel;
     te::Plugin::Ptr plugin;
     juce::Label name;
     bool isMissing = false;
-    juce::TextButton editorButton { "Editor" }, bypassButton { "Bypass" }, removeButton { "Remove" };
+    juce::TextButton editorButton { "Editor" };
+    IconButton bypassButton { "Bypass", icons::power(), IconButton::Style::flat },
+               removeButton { "Remove", icons::cross(), IconButton::Style::flat };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Strip)
 };
@@ -108,20 +118,14 @@ PluginPanel::PluginPanel (PlaybackSession& s, EditCommands& c)
       scanner (s.getPluginScanner()),
       parameterPanel (c)
 {
-    title.setFont (fonts::title());
+    widgets::style (title, fonts::title(), Token::text);
+    widgets::style (status, fonts::caption(), Token::secondaryText);
+    widgets::style (latency, fonts::caption(), Token::secondaryText);
+    status.setJustificationType (juce::Justification::topLeft);
+    latency.setJustificationType (juce::Justification::centredLeft);
 
     for (auto* label : { &title, &status, &latency })
-    {
-        label->setBorderSize ({});
         addAndMakeVisible (label);
-    }
-
-    for (auto* label : { &status, &latency })
-    {
-        label->setFont (fonts::body());
-        label->setColour (juce::Label::textColourId, palette::mutedText);
-        label->setJustificationType (juce::Justification::topLeft);
-    }
 
     addButton.onClick = [this] { showAddMenu(); };
     scanButton.onClick = [this]
@@ -136,7 +140,7 @@ PluginPanel::PluginPanel (PlaybackSession& s, EditCommands& c)
 
     for (auto* button : { &addButton, &scanButton })
     {
-        keepFocusAway (*button);
+        widgets::keepFocusAway (*button);
         addAndMakeVisible (button);
     }
 
@@ -158,23 +162,42 @@ PluginPanel::~PluginPanel()
 //==============================================================================
 void PluginPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::panel);
+    g.fillAll (palette::panel());
+
+    if (track != nullptr)
+    {
+        g.setColour (trackColours::get (*track));
+        g.fillRoundedRectangle (title.getBounds().withX (metrics::padding - 2).withWidth (4).toFloat().reduced (0.0f, 2.0f), 2.0f);
+    }
+
+    widgets::drawCard (g, latencyArea);
+    g.setColour (palette::accent());
+    icons::draw (g, icons::clock(), latencyArea.withWidth (30).toFloat(), 15.0f);
+
+    if (strips.isEmpty() && track != nullptr)
+    {
+        g.setColour (palette::mutedText());
+        g.setFont (fonts::body());
+        g.drawFittedText ("No plugins yet. Add one here, or from the Browser tab.", emptyArea, juce::Justification::centred, 2);
+    }
 }
 
 void PluginPanel::resized()
 {
     auto area = getLocalBounds();
-    auto chain = area.reduced (metrics::padding, 12);
+    auto chain = area.reduced (metrics::padding, 10);
 
-    title.setBounds (chain.removeFromTop (22));
+    title.setBounds (chain.removeFromTop (22).withTrimmedLeft (8));
     chain.removeFromTop (metrics::gap);
 
     auto buttons = chain.removeFromTop (metrics::controlHeight);
-    addButton.setBounds (buttons.removeFromLeft (buttons.getWidth() * 3 / 5));
-    scanButton.setBounds (buttons.withTrimmedLeft (metrics::gap));
-    chain.removeFromTop (metrics::gap);
-
+    scanButton.setBounds (buttons.removeFromRight (76));
+    buttons.removeFromRight (6);
+    addButton.setBounds (buttons);
+    chain.removeFromTop (6);
     status.setBounds (chain.removeFromTop (34));
+
+    emptyArea = strips.isEmpty() ? chain.removeFromTop (54) : juce::Rectangle<int>();
 
     for (auto* strip : strips)
     {
@@ -182,10 +205,14 @@ void PluginPanel::resized()
         chain.removeFromTop (kStripGap);
     }
 
-    latency.setBounds (chain.removeFromTop (36));
+    chain.removeFromTop (4);
+    latencyArea = chain.removeFromTop (42);
+    latency.setBounds (latencyArea.withTrimmedLeft (32).reduced (0, 3));
+    chain.removeFromTop (4);
 
     // Whatever the chain leaves over.
     parameterPanel.setBounds (area.withTop (juce::jmin (chain.getY(), area.getBottom())));
+    repaint();
 }
 
 //==============================================================================
@@ -299,6 +326,9 @@ void PluginPanel::refreshChain()
 
     for (auto* strip : strips)
         strip->refresh();
+
+    // The track's colour, which may have changed.
+    repaint();
 }
 
 void PluginPanel::select (te::Plugin* plugin)
@@ -322,7 +352,7 @@ void PluginPanel::refreshScanStatus()
     if (isScanning)
     {
         status.setText ("Scanning " + scanner.getCurrentPlugin() + "...", juce::dontSendNotification);
-        status.setColour (juce::Label::textColourId, palette::mutedText);
+        theme::setTextToken (status, Token::secondaryText);
         isShowingScanProgress = true;
         return;
     }
@@ -387,19 +417,9 @@ void PluginPanel::showAddMenu()
 
 void PluginPanel::addPlugin (const juce::PluginDescription& description)
 {
-    status.setText ("Loading " + description.name + "...", juce::dontSendNotification);
-    status.setColour (juce::Label::textColourId, palette::mutedText);
-
-    // A VST3 has to be created on this thread, and a big one takes a while, so let the
-    // message appear first.
-    juce::Timer::callAfterDelay (60, [safeThis = juce::Component::SafePointer (this), description]
+    addPluginSoon (*this, session, *track, description, [this] (const auto& message, bool hasFailed)
     {
-        if (safeThis == nullptr || safeThis->track == nullptr)
-            return;
-
-        const auto result = safeThis->session.addPlugin (*safeThis->track, description);
-        safeThis->status.setColour (juce::Label::textColourId, result.wasOk() ? palette::mutedText : palette::warning);
-        safeThis->status.setText (result.wasOk() ? "Added " + description.name : result.getErrorMessage(),
-                                  juce::dontSendNotification);
+        theme::setTextToken (status, hasFailed ? Token::warning : Token::secondaryText);
+        status.setText (message, juce::dontSendNotification);
     });
 }

@@ -1,6 +1,7 @@
 #include "TimeRuler.h"
 
-#include "DarkLookAndFeel.h"
+#include "Theme.h"
+#include "TimeGrid.h"
 
 #include <cmath>
 
@@ -11,27 +12,7 @@ namespace
 
 constexpr int kLoopStripHeight = 14;
 constexpr int kEdgeGrabWidth = 6;
-constexpr double kMinLabelSpacing = 70.0;
 constexpr double kMinLoopSeconds = 0.05;
-
-// The smallest round number of seconds that leaves room for the labels.
-double chooseTickSpacing (double pixelsPerSecond)
-{
-    for (const auto seconds : { 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0 })
-        if (seconds * pixelsPerSecond >= kMinLabelSpacing)
-            return seconds;
-
-    return 600.0;
-}
-
-juce::String formatTick (double seconds, double spacing)
-{
-    const auto minutes = (int) (seconds / 60.0);
-    const auto decimals = spacing < 0.1 ? 2 : spacing < 1.0 ? 1 : 0;
-    const auto rest = juce::String (seconds - minutes * 60.0, decimals);
-
-    return juce::String (minutes) + ":" + (rest.indexOfChar ('.') == 1 || rest.length() == 1 ? "0" : "") + rest;
-}
 
 } // namespace
 
@@ -40,7 +21,7 @@ TimeRuler::TimeRuler (te::TransportControl& t, const TimelineScale& s)
       scale (s)
 {
     setOpaque (true);
-    setTooltip ("Click to move the playhead. Drag along the top strip to set the loop region.");
+    setTooltip ("Click to move the playhead. Drag along the top strip to set the loop region. Right-click for bars or seconds.");
     timerCallback();
     startTimerHz (15);
 }
@@ -66,36 +47,42 @@ juce::Range<double> TimeRuler::getLoopX() const
 
 void TimeRuler::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::panel);
+    g.fillAll (palette::header());
 
-    g.setColour (palette::background);
+    g.setColour (palette::well());
     g.fillRect (0, 0, getWidth(), kLoopStripHeight);
 
     const auto loop = getLoopX();
-    const auto region = juce::Rectangle<double> (loop.getStart(), 1.0, loop.getLength(), kLoopStripHeight - 2.0).toFloat();
-    g.setColour (transport.looping ? palette::accent : palette::outline.brighter (0.25f));
+    const auto region = juce::Rectangle<double> (loop.getStart(), 2.0, loop.getLength(), kLoopStripHeight - 4.0).toFloat();
+    const auto colour = transport.looping ? palette::accent() : palette::mutedText().withAlpha (0.55f);
+    g.setColour (colour);
     g.fillRoundedRectangle (region, 2.0f);
 
-    const auto spacing = chooseTickSpacing (scale.pixelsPerSecond);
+    // Ends to take hold of.
+    g.setColour (colour.interpolatedWith (palette::text(), 0.5f));
+    g.fillRoundedRectangle (region.withWidth (3.0f), 1.5f);
+    g.fillRoundedRectangle (region.withLeft (region.getRight() - 3.0f), 1.5f);
+
     g.setFont (fonts::caption());
+    const auto bottom = (float) getHeight();
 
-    for (auto index = (juce::int64) std::floor (scale.firstVisibleSecond / spacing);; ++index)
+    // A label reaches to the right of its line.
+    const auto visible = g.getClipBounds().getHorizontalRange();
+
+    for (const auto& line : timeGrid::getLines (scale, transport.edit.tempoSequence, timeGrid::getUnit(), visible.withStart (visible.getStart() - 74)))
     {
-        const auto seconds = (double) index * spacing;
-        const auto x = juce::roundToInt ((seconds - scale.firstVisibleSecond) * scale.pixelsPerSecond);
+        g.setColour (line.isMajor ? palette::mutedText() : palette::border());
+        g.drawVerticalLine (line.x, line.isMajor ? (float) kLoopStripHeight + 3.0f : bottom - 7.0f, bottom);
 
-        if (x > getWidth())
-            break;
-
-        g.setColour (palette::outline);
-        g.drawVerticalLine (x, (float) kLoopStripHeight, (float) getHeight());
-
-        g.setColour (palette::mutedText);
-        g.drawText (formatTick (seconds, spacing), x + 4, kLoopStripHeight, 70, getHeight() - kLoopStripHeight,
-                    juce::Justification::centredLeft, false);
+        if (line.isMajor)
+        {
+            g.setColour (palette::secondaryText());
+            g.drawText (line.label, line.x + 4, kLoopStripHeight, 70, getHeight() - kLoopStripHeight - 3,
+                        juce::Justification::centredLeft, false);
+        }
     }
 
-    g.setColour (palette::outline);
+    g.setColour (palette::border());
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
 }
 
@@ -118,8 +105,30 @@ void TimeRuler::mouseMove (const juce::MouseEvent& e)
                                                                  : juce::MouseCursor::NormalCursor);
 }
 
+void TimeRuler::showUnitMenu()
+{
+    const auto showsBars = timeGrid::getUnit() == timeGrid::Unit::bars;
+    juce::PopupMenu menu;
+    menu.addItem (1, "Bars and beats", true, showsBars);
+    menu.addItem (2, "Minutes and seconds", true, ! showsBars);
+
+    menu.showMenuAsync (juce::PopupMenu::Options(), [safeThis = SafePointer (this)] (int result)
+    {
+        if (safeThis != nullptr && result > 0 && safeThis->onUnitChange != nullptr)
+            safeThis->onUnitChange (result == 1);
+    });
+}
+
 void TimeRuler::mouseDown (const juce::MouseEvent& e)
 {
+    isShowingMenu = e.mods.isPopupMenu();
+
+    if (isShowingMenu)
+    {
+        showUnitMenu();
+        return;
+    }
+
     isSettingLoop = e.y < kLoopStripHeight;
 
     if (isSettingLoop)
@@ -142,6 +151,9 @@ void TimeRuler::mouseDown (const juce::MouseEvent& e)
 
 void TimeRuler::mouseDrag (const juce::MouseEvent& e)
 {
+    if (isShowingMenu)
+        return;
+
     const auto time = scale.xToTime (e.x);
 
     if (! isSettingLoop)

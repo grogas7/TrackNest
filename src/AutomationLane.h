@@ -93,7 +93,7 @@ private:
 
     juce::Label name, value;
     juce::TextButton enableButton;
-    IconButton closeButton { "Hide automation lane", icons::cross() };
+    IconButton closeButton { "Hide automation lane", icons::eye(), IconButton::Style::flat };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AutomationLaneHeader)
 };

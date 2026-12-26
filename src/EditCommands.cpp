@@ -4,6 +4,7 @@
 #include "Log.h"
 #include "PluginChain.h"
 #include "Routing.h"
+#include "TrackColours.h"
 
 #include <algorithm>
 #include <limits>
@@ -119,7 +120,12 @@ void EditCommands::setCurrentTrack (te::AudioTrack& track)
 
 te::AudioTrack* EditCommands::insertTrackAtEnd()
 {
-    return edit.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (edit), nullptr).get();
+    auto* track = edit.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (edit), nullptr).get();
+
+    if (track != nullptr)
+        trackColours::assign (*track, &edit.getUndoManager());
+
+    return track;
 }
 
 void EditCommands::addTrack()
@@ -255,6 +261,18 @@ void EditCommands::renameTrack (te::AudioTrack& track, const juce::String& name)
 {
     if (name != track.getName())
         perform ("Rename track", [&] { track.setName (name); });
+}
+
+void EditCommands::setTrackColour (te::AudioTrack& track, int place)
+{
+    if (place != trackColours::getPlace (track))
+        perform ("Change track colour", [&] { trackColours::setPlace (track, place, &edit.getUndoManager()); });
+}
+
+void EditCommands::setTrackColour (te::AudioTrack& track, juce::Colour colour)
+{
+    if (colour != track.getColour())
+        perform ("Change track colour", [&] { trackColours::setColour (track, colour, &edit.getUndoManager()); });
 }
 
 // AudioTrack::setMute() and setSolo() leave the undo history out, so set the same

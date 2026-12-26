@@ -1,7 +1,7 @@
 #include "SendList.h"
 
-#include "DarkLookAndFeel.h"
 #include "Routing.h"
+#include "Widgets.h"
 
 #include <algorithm>
 
@@ -22,8 +22,8 @@ public:
         : commands (c), track (&t), send (&s), level (c)
     {
         name.onClick = [this] { showMenu(); };
-        name.setWantsKeyboardFocus (false);
-        name.setMouseClickGrabsKeyboardFocus (false);
+        widgets::keepFocusAway (name);
+        theme::setOnToken (name, Token::bus);
         name.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
         addAndMakeVisible (name);
 
@@ -96,8 +96,8 @@ SendList::SendList (EditCommands& c, te::AudioTrack& t)
       track (&t)
 {
     addButton.setTooltip ("Send some of this track to a return track");
-    addButton.setWantsKeyboardFocus (false);
-    addButton.setMouseClickGrabsKeyboardFocus (false);
+    widgets::keepFocusAway (addButton);
+    theme::setTextToken (addButton, Token::secondaryText);
     addButton.onClick = [this] { showAddMenu(); };
     content.addAndMakeVisible (addButton);
 

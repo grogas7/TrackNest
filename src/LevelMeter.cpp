@@ -1,6 +1,6 @@
 #include "LevelMeter.h"
 
-#include "DarkLookAndFeel.h"
+#include "Theme.h"
 
 namespace te = tracktion;
 
@@ -87,12 +87,12 @@ void LevelMeter::paint (juce::Graphics& g)
     const auto isStanding = getHeight() > getWidth();
     const auto length = isStanding ? getHeight() : getWidth();
     const auto breadth = isStanding ? getWidth() : getHeight();
-    const auto gap = isStanding ? 2 : 1;
+    constexpr int gap = 1;
     const auto barBreadth = (breadth - gap) / 2;
 
-    constexpr int clipLight = 4;
+    constexpr int clipLight = 3;
     const auto scaleLength = length - clipLight - 1;
-    const auto warningPosition = te::decibelsToVolumeFaderPosition (-9.0f);
+    const auto warningPosition = te::decibelsToVolumeFaderPosition (-9.0f), loudPosition = te::decibelsToVolumeFaderPosition (0.0f);
 
     for (int i = 0; i < (int) channels.size(); ++i)
     {
@@ -106,25 +106,40 @@ void LevelMeter::paint (juce::Graphics& g)
         };
 
         const auto toLength = [scaleLength] (float position) { return juce::roundToInt (juce::jmin (1.0f, position) * (float) scaleLength); };
-        const auto level = toLength (channel.level), warning = toLength (warningPosition), peak = toLength (channel.peak);
+        const auto level = toLength (channel.level), peak = toLength (channel.peak);
 
-        g.setColour (channel.hasClipped ? palette::record : palette::outline);
+        g.setColour (channel.hasClipped ? palette::record() : palette::border());
         fill (length - clipLight, length);
-        g.setColour (palette::background);
+        g.setColour (palette::canvas());
         fill (0, scaleLength);
-        g.setColour (palette::meter);
-        fill (0, juce::jmin (level, warning));
 
-        if (level > warning)
+        // Each part of the scale has a colour, so how loud it is shows without reading it.
+        const std::pair<float, Token> parts[] = { { warningPosition, Token::meter }, { loudPosition, Token::warning }, { 1.0f, Token::record } };
+        auto start = 0;
+
+        for (const auto& [upTo, colour] : parts)
         {
-            g.setColour (palette::warning);
-            fill (warning, level);
+            const auto end = toLength (upTo);
+
+            if (level > start)
+            {
+                g.setColour (theme::get (colour));
+                fill (start, juce::jmin (level, end));
+            }
+
+            start = end;
         }
 
         if (channel.peak > 0.02f)
         {
-            g.setColour (channel.peak > warningPosition ? palette::warning : palette::meter);
+            g.setColour (channel.peak > loudPosition ? palette::record() : channel.peak > warningPosition ? palette::warning() : palette::meter());
             fill (juce::jmax (0, peak - 1), juce::jmax (1, peak));
         }
     }
+}
+
+te::LevelMeasurer* getMasterMeasurer (te::Edit& edit)
+{
+    auto* context = edit.getCurrentPlaybackContext();
+    return context != nullptr ? &context->masterLevels : nullptr;
 }

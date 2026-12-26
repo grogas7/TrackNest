@@ -49,6 +49,10 @@ public:
     void addTrack();
     void removeTrack (tracktion::AudioTrack&);
     void renameTrack (tracktion::AudioTrack&, const juce::String&);
+
+    /** One of the scheme's track colours, or one of the user's own. */
+    void setTrackColour (tracktion::AudioTrack&, int place);
+    void setTrackColour (tracktion::AudioTrack&, juce::Colour);
     void setMuted (tracktion::AudioTrack&, bool);
     void setSoloed (tracktion::AudioTrack&, bool);
 

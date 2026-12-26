@@ -9,6 +9,9 @@ class DevicePanel final : public juce::Component,
                           private juce::ChangeListener
 {
 public:
+    /** How much room it needs. */
+    static constexpr int kHeight = 520;
+
     explicit DevicePanel (AudioDeviceSettings&);
     ~DevicePanel() override;
 
@@ -37,6 +40,9 @@ private:
     juce::Label title, latencyTitle, latencyValue, latencyDetail, sharing, message;
     Row mode, output, input, sampleRate, bufferSize;
     juce::ToggleButton monitorButton { "Hear armed inputs (use headphones)" };
+
+    juce::Rectangle<int> deviceCard, latencyCard, latencyBar;
+    std::optional<AudioDeviceSettings::Latency> shownLatency;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DevicePanel)
 };

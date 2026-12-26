@@ -38,3 +38,6 @@ private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LevelMeter)
 };
+
+/** What measures the sound sent to the device. Null while nothing is set up to play. */
+tracktion::LevelMeasurer* getMasterMeasurer (tracktion::Edit&);

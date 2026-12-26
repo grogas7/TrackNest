@@ -8,6 +8,25 @@ constexpr auto kPluginFolders = "pluginFolders";
 constexpr auto kProjectFolder = "projectFolder";
 constexpr auto kAutosaveMinutes = "autosaveMinutes";
 constexpr auto kInterfaceScale = "interfaceScale";
+constexpr auto kFavouritePlugins = "favouritePlugins";
+constexpr auto kColourPreset = "colourPreset";
+constexpr auto kColourChanges = "colourChanges";
+
+struct Switch
+{
+    const char* name;
+    bool Appearance::* value;
+};
+
+constexpr Switch kSwitches[] = { { "showWaveforms", &Appearance::showWaveforms },
+                                 { "showClipNames", &Appearance::showClipNames },
+                                 { "linkClipsToTracks", &Appearance::linkClipsToTracks },
+                                 { "colourNewTracks", &Appearance::colourNewTracks },
+                                 { "animatePanels", &Appearance::animatePanels },
+                                 { "simplifiedInterface", &Appearance::isSimplified },
+                                 { "rulerShowsBars", &Appearance::rulerShowsBars },
+                                 { "browserOnLeft", &Appearance::browserOnLeft },
+                                 { "groupPluginsByMaker", &Appearance::groupPluginsByMaker } };
 
 constexpr int kMaxRecentProjects = 10;
 constexpr int kDefaultAutosaveMinutes = 5;
@@ -130,4 +149,63 @@ double Preferences::getInterfaceScale()
 void Preferences::setInterfaceScale (double scale)
 {
     set (kInterfaceScale, scale);
+}
+
+//==============================================================================
+Appearance Preferences::getAppearance()
+{
+    Appearance appearance;
+    appearance.preset = getFile().getValue (kColourPreset, appearance.preset);
+
+    for (const auto& line : juce::StringArray::fromLines (getFile().getValue (kColourChanges)))
+    {
+        // Such as "Charcoal/accent=ffe39a4b".
+        const auto preset = line.upToFirstOccurrenceOf ("/", false, false);
+        const auto id = line.fromFirstOccurrenceOf ("/", false, false).upToFirstOccurrenceOf ("=", false, false);
+        const auto value = line.fromFirstOccurrenceOf ("=", false, false).trim();
+
+        // Anything else came from a mistake in the file, or from a later version of the app.
+        for (const auto& colour : theme::getEditableColours())
+            if (colour.id == id && value.length() == 8 && value.containsOnly ("0123456789abcdefABCDEF"))
+                appearance.changes[preset][id] = juce::Colour::fromString (value).withAlpha (1.0f);
+    }
+
+    for (const auto& item : kSwitches)
+        appearance.*item.value = getFile().getBoolValue (item.name, appearance.*item.value);
+
+    return appearance;
+}
+
+void Preferences::setAppearance (const Appearance& appearance)
+{
+    juce::StringArray changes;
+
+    for (const auto& [preset, colours] : appearance.changes)
+        for (const auto& [id, colour] : colours)
+            changes.add (preset + "/" + id + "=" + colour.toString());
+
+    set (kColourPreset, appearance.preset);
+    set (kColourChanges, changes.joinIntoString ("\n"));
+
+    for (const auto& item : kSwitches)
+        set (item.name, appearance.*item.value);
+}
+
+juce::StringArray Preferences::getFavouritePlugins()
+{
+    auto identifiers = juce::StringArray::fromLines (getFile().getValue (kFavouritePlugins));
+    identifiers.removeEmptyStrings();
+    return identifiers;
+}
+
+void Preferences::setFavouritePlugin (const juce::String& identifier, bool isFavourite)
+{
+    auto identifiers = getFavouritePlugins();
+
+    if (isFavourite)
+        identifiers.addIfNotAlreadyThere (identifier);
+    else
+        identifiers.removeString (identifier);
+
+    set (kFavouritePlugins, identifiers.joinIntoString ("\n"));
 }

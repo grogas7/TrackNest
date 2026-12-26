@@ -1,11 +1,14 @@
 #include "DevicePanel.h"
 
-#include "DarkLookAndFeel.h"
+#include "Widgets.h"
 
 #include <set>
 
 namespace
 {
+
+constexpr int kLabelWidth = 88;
+constexpr int kCardPadding = 12;
 
 constexpr int kNoInputId = 1;
 constexpr int kFirstDeviceId = 2;
@@ -27,21 +30,19 @@ void fillWithNames (juce::ComboBox& box, const juce::StringArray& names, const j
 DevicePanel::DevicePanel (AudioDeviceSettings& s)
     : settings (s)
 {
-    const auto addLabel = [this] (juce::Label& label, const juce::String& text, juce::FontOptions font, juce::Colour colour)
+    const auto addLabel = [this] (juce::Label& label, const juce::String& text, const juce::FontOptions& font, Token colour)
     {
         label.setText (text, juce::dontSendNotification);
-        label.setFont (font);
-        label.setColour (juce::Label::textColourId, colour);
-        label.setBorderSize ({});
+        widgets::style (label, font, colour);
         addAndMakeVisible (label);
     };
 
-    addLabel (title, "Audio device", fonts::title(), palette::text);
-    addLabel (latencyTitle, "Round-trip latency", fonts::body(), palette::mutedText);
-    addLabel (latencyValue, {}, fonts::display(), palette::text);
-    addLabel (latencyDetail, {}, fonts::body(), palette::mutedText);
-    addLabel (sharing, {}, fonts::body(), palette::mutedText);
-    addLabel (message, {}, fonts::body(), palette::warning);
+    addLabel (title, "Audio device", fonts::title(), Token::text);
+    addLabel (latencyTitle, "Round-trip latency", fonts::body(), Token::secondaryText);
+    addLabel (latencyValue, {}, fonts::display(), Token::text);
+    addLabel (latencyDetail, {}, fonts::caption(), Token::secondaryText);
+    addLabel (sharing, {}, fonts::caption(), Token::secondaryText);
+    addLabel (message, {}, fonts::body(), Token::warning);
     message.setJustificationType (juce::Justification::topLeft);
 
     addRow (mode, "Mode", [this] { changeMode (mode.box.getText()); });
@@ -70,9 +71,7 @@ DevicePanel::~DevicePanel()
 void DevicePanel::addRow (Row& row, const juce::String& name, std::function<void()> onChange)
 {
     row.label.setText (name, juce::dontSendNotification);
-    row.label.setFont (fonts::body());
-    row.label.setColour (juce::Label::textColourId, palette::mutedText);
-    row.label.setBorderSize ({});
+    widgets::style (row.label, fonts::body(), Token::secondaryText);
     addAndMakeVisible (row.label);
 
     row.box.setTitle (name);
@@ -83,34 +82,64 @@ void DevicePanel::addRow (Row& row, const juce::String& name, std::function<void
 //==============================================================================
 void DevicePanel::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::panel);
+    g.fillAll (palette::panel());
+    widgets::drawCard (g, deviceCard);
+    widgets::drawCard (g, latencyCard);
+
+    if (! shownLatency.has_value() || shownLatency->total() <= 0)
+        return;
+
+    // How much of the delay is on the way in, and how much on the way out.
+    const auto bar = latencyBar.toFloat();
+    juce::Path shape;
+    shape.addRoundedRectangle (bar, 3.0f);
+    const juce::Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (shape);
+    g.setColour (palette::accent());
+    g.fillRect (bar);
+
+    if (shownLatency->hasInput)
+    {
+        const auto inputWidth = bar.getWidth() * (float) shownLatency->input / (float) shownLatency->total();
+        g.setColour (palette::bus());
+        g.fillRect (bar.withWidth (inputWidth));
+        g.setColour (palette::header());
+        g.fillRect (bar.withX (bar.getX() + inputWidth - 1.0f).withWidth (2.0f));
+    }
 }
 
 void DevicePanel::resized()
 {
-    auto area = getLocalBounds().reduced (metrics::padding);
+    auto area = getLocalBounds().reduced (metrics::padding, 10);
 
     title.setBounds (area.removeFromTop (22));
-    area.removeFromTop (10);
+    area.removeFromTop (8);
+
+    latencyCard = area.removeFromTop (118);
+    auto inner = latencyCard.reduced (kCardPadding, 8);
+    latencyTitle.setBounds (inner.removeFromTop (18));
+    latencyValue.setBounds (inner.removeFromTop (34));
+    inner.removeFromTop (3);
+    latencyBar = inner.removeFromTop (6);
+    inner.removeFromTop (4);
+    latencyDetail.setBounds (inner.removeFromTop (17));
+    sharing.setBounds (inner.removeFromTop (17));
+    area.removeFromTop (8);
+
+    deviceCard = area.removeFromTop (5 * (metrics::controlHeight + 8) + 30 + 2 * kCardPadding - 8);
+    inner = deviceCard.reduced (kCardPadding);
 
     for (auto* row : { &mode, &output, &input, &sampleRate, &bufferSize })
     {
-        row->label.setBounds (area.removeFromTop (18));
-        row->box.setBounds (area.removeFromTop (metrics::controlHeight));
-        area.removeFromTop (row == &input ? 4 : 10);
+        auto line = inner.removeFromTop (metrics::controlHeight);
+        row->label.setBounds (line.removeFromLeft (kLabelWidth));
+        row->box.setBounds (line);
+        inner.removeFromTop (8);
 
         if (row == &input)
-        {
-            monitorButton.setBounds (area.removeFromTop (22));
-            area.removeFromTop (8);
-        }
+            monitorButton.setBounds (inner.removeFromTop (30).withTrimmedBottom (8));
     }
 
-    area.removeFromTop (8);
-    latencyTitle.setBounds (area.removeFromTop (18));
-    latencyValue.setBounds (area.removeFromTop (36));
-    latencyDetail.setBounds (area.removeFromTop (20));
-    sharing.setBounds (area.removeFromTop (20));
     area.removeFromTop (8);
     message.setBounds (area.removeFromTop (juce::jmin (90, area.getHeight())));
 }
@@ -180,6 +209,9 @@ void DevicePanel::refreshLatency()
     const auto description = settings.getSharingDescription();
     sharing.setText (description.isEmpty() ? juce::String() : "Device access: " + description,
                      juce::dontSendNotification);
+
+    shownLatency = latency;
+    repaint();
 
     if (! latency.has_value())
     {

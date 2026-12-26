@@ -1,7 +1,8 @@
 #include "TrackArea.h"
 
-#include "DarkLookAndFeel.h"
 #include "Routing.h"
+#include "Theme.h"
+#include "TimeGrid.h"
 #include "TrackInputs.h"
 #include "TrackRows.h"
 
@@ -130,7 +131,7 @@ void TrackArea::layOutClips()
         const auto right = juce::roundToInt (scale.timeToX (position.getEnd()));
 
         component->setVisible (true);
-        component->setBounds (left, rows.getTop (row) + 3, juce::jmax (3, right - left), metrics::trackHeight - 7);
+        component->setBounds (left, rows.getTop (row) + 2, juce::jmax (3, right - left), metrics::trackHeight - 6);
         component->setShownPosition (position);
         component->setAppearance (isSelected, track->isMuted (false) || (anySolo && ! track->isSolo (false)));
     }
@@ -178,7 +179,7 @@ te::ClipPosition TrackArea::getShownPosition (te::Clip& clip) const
 //==============================================================================
 void TrackArea::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::background);
+    g.fillAll (palette::canvas());
 
     const auto tracks = commands.getTracks();
     const TrackRows rows (tracks);
@@ -186,30 +187,30 @@ void TrackArea::paint (juce::Graphics& g)
 
     for (int i = 0; i < tracks.size(); ++i)
     {
-        const juce::Rectangle<int> lane (0, rows.getTop (i), getWidth(), metrics::trackHeight);
+        const juce::Rectangle<int> lane (0, rows.getTop (i), getWidth(), metrics::trackHeight - 2);
+        g.setColour (tracks[i] == current ? palette::lane().interpolatedWith (palette::raised(), 0.55f) : palette::lane());
+        g.fillRect (lane);
+    }
 
-        if (tracks[i] == current)
-        {
-            g.setColour (palette::panel);
-            g.fillRect (lane);
-        }
-
-        g.setColour (palette::outline.withAlpha (0.6f));
-        g.fillRect (lane.withTop (lane.getBottom() - 1));
+    // Over the tracks only, and faint enough to stay behind the clips.
+    for (const auto& line : timeGrid::getLines (scale, commands.getEdit().tempoSequence, timeGrid::getUnit(), g.getClipBounds().getHorizontalRange()))
+    {
+        g.setColour (palette::border().withAlpha (line.isMajor ? 0.6f : 0.25f));
+        g.fillRect (line.x, 0, 1, rows.getTotalHeight());
     }
 
     if (dropTrackIndex >= 0)
     {
         const auto top = rows.getTop (juce::jmin (dropTrackIndex, tracks.size()));
-        g.setColour (palette::accent.withAlpha (0.18f));
+        g.setColour (palette::accent().withAlpha (0.18f));
         g.fillRect (0, top, getWidth(), metrics::trackHeight);
-        g.setColour (palette::accent);
+        g.setColour (palette::accent());
         g.fillRect (dropX, top, 2, metrics::trackHeight);
     }
 
     if (clips.isEmpty() && dropTrackIndex < 0 && ! isShowingRecording)
     {
-        g.setColour (palette::mutedText);
+        g.setColour (palette::mutedText());
         g.setFont (fonts::body());
         g.drawText ("Drop audio files here, or double-click for a MIDI clip", getLocalBounds().withHeight (tracks.isEmpty() ? 60 : metrics::trackHeight),
                     juce::Justification::centred);
@@ -239,12 +240,12 @@ void TrackArea::paintOverChildren (juce::Graphics& g)
         const auto range = transport.looping && loop.contains (now) ? te::TimeRange (std::max (loop.getStart(), std::min (*start, now)), loop.getEnd())
                                                                     : te::TimeRange (std::min (*start, now), std::max (*start, now));
         const auto left = (float) scale.timeToX (range.getStart()), right = (float) scale.timeToX (range.getEnd());
-        const juce::Rectangle<float> area (left, (float) rows.getTop (i) + 3.0f, right - left, (float) metrics::trackHeight - 7.0f);
+        const juce::Rectangle<float> area (left, (float) rows.getTop (i) + 2.0f, right - left, (float) metrics::trackHeight - 6.0f);
 
-        g.setColour (palette::record.withAlpha (0.25f));
-        g.fillRoundedRectangle (area, metrics::cornerSize);
-        g.setColour (palette::record);
-        g.drawRoundedRectangle (area, metrics::cornerSize, 1.0f);
+        g.setColour (palette::record().withAlpha (0.28f));
+        g.fillRoundedRectangle (area, metrics::cardCornerSize);
+        g.setColour (palette::record());
+        g.drawRoundedRectangle (area.reduced (0.5f), metrics::cardCornerSize, 1.5f);
     }
 }
 

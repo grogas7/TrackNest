@@ -1,14 +1,16 @@
 #include "ClipComponent.h"
 
-#include "DarkLookAndFeel.h"
 #include "MissingAudio.h"
+#include "TrackColours.h"
+#include "Theme.h"
 
 namespace te = tracktion;
 
 namespace
 {
 
-constexpr int kNameHeight = 18;
+constexpr int kNameHeight = 17;
+constexpr int kBareHeaderHeight = 6;
 constexpr int kMinNameWidth = 24;
 
 } // namespace
@@ -56,45 +58,63 @@ void ClipComponent::setAppearance (bool nowSelected, bool nowSilent)
     }
 }
 
+juce::Colour ClipComponent::getColour() const
+{
+    if (isOffline)
+        return palette::warning();
+
+    const auto colour = trackColours::getForClip (*clip);
+    return isSilent ? colour.withMultipliedSaturation (0.15f).interpolatedWith (palette::lane(), 0.4f) : colour;
+}
+
 void ClipComponent::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-    const auto colour = isOffline ? palette::warning.darker (0.3f)
-                       : isSilent ? palette::accent.withSaturation (0.1f).darker (0.4f) : palette::accent;
+    const auto showName = theme::getAppearance().showClipNames;
+    const auto colour = getColour();
 
-    g.setColour (colour.darker (1.1f));
-    g.fillRoundedRectangle (bounds, metrics::cornerSize);
+    // On a clip only a few pixels wide, round corners would leave nothing of it.
+    const auto corner = juce::jmin (5.0f, bounds.getWidth() * 0.25f);
+
+    juce::Path shape;
+    shape.addRoundedRectangle (bounds, corner);
+    g.setColour (palette::canvas().interpolatedWith (colour, isSelected ? 0.46f : 0.32f));
+    g.fillPath (shape);
 
     auto area = getLocalBounds().reduced (1);
-    const auto nameArea = area.removeFromTop (kNameHeight);
+    const auto header = area.removeFromTop (showName ? kNameHeight : kBareHeaderHeight);
+
+    {
+        const juce::Graphics::ScopedSaveState state (g);
+        g.reduceClipRegion (shape);
+        g.setColour (isSelected ? colour.brighter (0.25f) : colour);
+        g.fillRect (getLocalBounds().withBottom (header.getBottom()));
+    }
 
     if (auto* midiClip = dynamic_cast<te::MidiClip*> (clip.get()))
-        drawNotes (g, area.reduced (0, 4), *midiClip);
+        drawNotes (g, area.reduced (0, 5), *midiClip);
     else if (isOffline)
         drawMissing (g, area.reduced (6, 2));
-    else
-        drawWaveform (g, area.reduced (0, 2));
-
-    g.setColour (isSelected ? colour.brighter (0.3f) : colour);
-    g.fillRoundedRectangle (nameArea.toFloat(), metrics::cornerSize);
+    else if (theme::getAppearance().showWaveforms)
+        drawWaveform (g, area.reduced (0, 3));
 
     // Keeps the name in view when the start of a long clip is scrolled off screen.
-    const auto textArea = nameArea.withTrimmedLeft (juce::jmax (0, -getX())).reduced (6, 0);
+    const auto textArea = header.withTrimmedLeft (juce::jmax (0, -getX())).reduced (6, 0);
 
-    if (textArea.getWidth() >= kMinNameWidth)
+    if (showName && textArea.getWidth() >= kMinNameWidth)
     {
-        g.setColour (palette::onAccent);
-        g.setFont (fonts::caption());
+        g.setColour (theme::getContrasting (isSelected ? colour.brighter (0.25f) : colour));
+        g.setFont (juce::FontOptions (12.5f));
         g.drawText (clip->getName(), textArea, juce::Justification::centredLeft);
     }
 
-    g.setColour (isSelected ? palette::text : palette::background);
-    g.drawRoundedRectangle (bounds, metrics::cornerSize, isSelected ? 1.5f : 1.0f);
+    g.setColour (isSelected ? palette::text() : colour.interpolatedWith (palette::canvas(), 0.35f));
+    g.drawRoundedRectangle (bounds.reduced (isSelected ? 0.5f : 0.0f), corner, isSelected ? 2.0f : 1.0f);
 }
 
 void ClipComponent::drawMissing (juce::Graphics& g, juce::Rectangle<int> area)
 {
-    g.setColour (palette::text);
+    g.setColour (palette::text());
     g.setFont (fonts::caption());
     g.drawFittedText ("Audio missing: " + clip->getSourceFileReference().getFile().getFileName(), area, juce::Justification::centredLeft, 2);
 }
@@ -117,13 +137,13 @@ void ClipComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<int> area)
         return te::TimePosition::fromSeconds (fromClipStart.inSeconds() * speed);
     };
 
-    g.setColour (palette::accent.brighter (0.5f).withAlpha (isSilent ? 0.35f : 0.9f));
+    g.setColour (palette::waveform().withAlpha (isSilent ? 0.35f : 0.92f));
     thumbnail->drawChannels (g, visible.withY (area.getY()).withHeight (area.getHeight()),
                              { toSourceTime (visible.getX()), toSourceTime (visible.getRight()) }, 1.0f);
 
     if (! thumbnail->isFullyLoaded())
     {
-        g.setColour (palette::mutedText);
+        g.setColour (palette::secondaryText());
         g.setFont (fonts::caption());
         g.drawText ("Reading audio...", area.reduced (6, 0), juce::Justification::centredLeft);
     }
@@ -150,7 +170,7 @@ void ClipComponent::drawNotes (juce::Graphics& g, juce::Rectangle<int> area, te:
         return (float) ((time + contentShift - shownPosition.getStart()).inSeconds() * scale.pixelsPerSecond);
     };
 
-    g.setColour (palette::accent.brighter (0.5f).withAlpha (isSilent ? 0.35f : 0.9f));
+    g.setColour (palette::waveform().withAlpha (isSilent ? 0.35f : 0.92f));
     const auto visible = g.getClipBounds().toFloat();
 
     for (auto* note : sequence.getNotes())

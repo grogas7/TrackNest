@@ -1,6 +1,9 @@
 #include "PianoRoll.h"
 
-#include "DarkLookAndFeel.h"
+#include "TrackColours.h"
+#include "Widgets.h"
+
+#include <juce_audio_utils/juce_audio_utils.h>
 
 #include <cmath>
 
@@ -9,8 +12,8 @@ namespace te = tracktion;
 namespace
 {
 
-constexpr int kToolbarHeight = 36;
-constexpr int kRulerHeight = 18;
+constexpr int kToolbarHeight = 38;
+constexpr int kRulerHeight = 20;
 constexpr int kKeysWidth = 52;
 constexpr int kMiddleC = 60;
 
@@ -34,22 +37,43 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (palette::control);
-        g.setFont (fonts::caption());
+        g.fillAll (palette::canvas());
+        g.setFont (juce::FontOptions (12.0f));
         const auto scroll = viewport.getViewPositionY();
+        const auto white = findColour (juce::MidiKeyboardComponent::whiteNoteColourId);
+        const auto black = findColour (juce::MidiKeyboardComponent::blackNoteColourId);
 
         for (int pitch = NoteGrid::yToPitch (scroll + getHeight()); pitch <= NoteGrid::yToPitch (scroll); ++pitch)
         {
-            const juce::Rectangle<int> row (0, NoteGrid::pitchToY (pitch) - scroll, getWidth(), NoteGrid::kRowHeight);
+            const auto row = juce::Rectangle<int> (0, NoteGrid::pitchToY (pitch) - scroll, getWidth() - 1, NoteGrid::kRowHeight).toFloat();
             const auto isBlack = NoteGrid::isBlackKey (pitch);
 
-            g.setColour (pitch == playing ? palette::accent : (isBlack ? palette::background : palette::text.withAlpha (0.85f)));
-            g.fillRect (isBlack ? row.withWidth (getWidth() * 3 / 5) : row.withTrimmedBottom (1));
+            if (isBlack)
+            {
+                // The white keys on either side meet behind it.
+                g.setColour (white.darker (0.08f));
+                g.fillRect (row);
+                g.setColour (juce::Colours::black.withAlpha (0.35f));
+                g.fillRect (row.withHeight (1.0f).withY (row.getCentreY()));
+                g.setColour (pitch == playing ? palette::accent() : black);
+                g.fillRoundedRectangle (row.withWidth (row.getWidth() * 0.62f).withLeft (-4.0f).reduced (0.0f, 0.5f), 2.5f);
+                continue;
+            }
+
+            g.setColour (pitch == playing ? palette::accent() : white);
+            g.fillRect (row);
+
+            // Between E and F, and between B and C, there is no black key to tell them apart.
+            if (pitch % 12 == 0 || pitch % 12 == 5)
+            {
+                g.setColour (juce::Colours::black.withAlpha (0.35f));
+                g.fillRect (row.withTop (row.getBottom() - 1.0f));
+            }
 
             if (pitch % 12 == 0)
             {
-                g.setColour (palette::onAccent);
-                g.drawText (juce::MidiMessage::getMidiNoteName (pitch, true, true, 4), row.reduced (4, 0),
+                g.setColour (findColour (juce::MidiKeyboardComponent::textLabelColourId));
+                g.drawText (juce::MidiMessage::getMidiNoteName (pitch, true, true, 4), row.withTrimmedRight (4.0f),
                             juce::Justification::centredRight);
             }
         }
@@ -90,8 +114,8 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (palette::panel);
-        g.setColour (palette::outline);
+        g.fillAll (palette::header());
+        g.setColour (palette::border());
         g.fillRect (0, getHeight() - 1, getWidth(), 1);
 
         auto* clip = grid.getClip();
@@ -114,9 +138,9 @@ public:
             if (beatInBar != 0 && ! isRoomy)
                 continue;
 
-            g.setColour (palette::outline);
+            g.setColour (beatInBar == 0 ? palette::mutedText() : palette::border());
             g.fillRect (x, beatInBar == 0 ? 0 : getHeight() / 2, 1, getHeight());
-            g.setColour (beatInBar == 0 ? palette::text : palette::mutedText);
+            g.setColour (beatInBar == 0 ? palette::text() : palette::mutedText());
             g.drawText (juce::String (position.bars + 1) + (isRoomy ? "." + juce::String (beatInBar + 1) : juce::String()),
                         x + 4, 0, 40, getHeight(), juce::Justification::centredLeft, false);
         }
@@ -148,7 +172,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.setColour (palette::text);
+        g.setColour (palette::playhead());
         g.fillRect (x, 0, 1, getHeight());
     }
 
@@ -190,16 +214,15 @@ PianoRoll::PianoRoll (EditCommands& c)
 {
     for (auto* label : { &title, &snapLabel, &velocityLabel, &hint })
     {
-        label->setFont (fonts::body());
-        label->setBorderSize ({});
+        widgets::style (*label, fonts::body(), Token::secondaryText);
         addAndMakeVisible (label);
     }
 
     snapLabel.setText ("Grid", juce::dontSendNotification);
     velocityLabel.setText ("Velocity", juce::dontSendNotification);
 
-    for (auto* label : { &snapLabel, &velocityLabel, &hint })
-        label->setColour (juce::Label::textColourId, palette::mutedText);
+    widgets::style (title, fonts::body().withStyle ("Semibold"), Token::text);
+    widgets::style (hint, fonts::caption(), Token::mutedText);
 
     for (int i = 0; i < juce::numElementsInArray (kSnapChoices); ++i)
         snapBox.addItem (kSnapChoices[i].name, i + 1);
@@ -211,8 +234,7 @@ PianoRoll::PianoRoll (EditCommands& c)
     addAndMakeVisible (snapBox);
 
     quantiseButton.setTooltip ("Move the selected notes, or all of them, to the nearest line of the grid");
-    quantiseButton.setWantsKeyboardFocus (false);
-    quantiseButton.setMouseClickGrabsKeyboardFocus (false);
+    widgets::keepFocusAway (quantiseButton);
     quantiseButton.onClick = [this] { grid.quantise(); };
     addAndMakeVisible (quantiseButton);
 
@@ -222,8 +244,7 @@ PianoRoll::PianoRoll (EditCommands& c)
     velocity.setTitle ("Velocity");
     velocity.setTooltip ("How hard the selected notes, or new ones, are played");
     velocity.setScrollWheelEnabled (false);
-    velocity.setWantsKeyboardFocus (false);
-    velocity.setMouseClickGrabsKeyboardFocus (false);
+    widgets::keepFocusAway (velocity);
 
     // One undo step for a whole drag.
     velocity.setChangeNotificationOnlyOnRelease (true);
@@ -292,6 +313,7 @@ void PianoRoll::refresh()
 
     refreshControls();
     ruler->repaint();
+    repaint();
 }
 
 void PianoRoll::refreshControls()
@@ -335,9 +357,16 @@ void PianoRoll::zoom (double factor, float x)
 //==============================================================================
 void PianoRoll::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::panel);
-    g.setColour (palette::background);
+    g.fillAll (palette::panel());
+    g.setColour (palette::canvas());
     g.fillRect (viewport.getBounds());
+
+    // The colour of the clip's track, beside its name.
+    if (auto* clip = grid.getClip())
+    {
+        g.setColour (trackColours::getForClip (*clip));
+        g.fillRoundedRectangle (title.getBounds().withX (metrics::gap).withWidth (4).toFloat().reduced (0.0f, 3.0f), 2.0f);
+    }
 }
 
 void PianoRoll::resized()
@@ -345,7 +374,7 @@ void PianoRoll::resized()
     auto area = getLocalBounds();
     auto toolbar = area.removeFromTop (kToolbarHeight).reduced (metrics::gap, 6);
 
-    title.setBounds (toolbar.removeFromLeft (190));
+    title.setBounds (toolbar.removeFromLeft (190).withTrimmedLeft (10));
     snapLabel.setBounds (toolbar.removeFromLeft (34));
     snapBox.setBounds (toolbar.removeFromLeft (72));
     toolbar.removeFromLeft (metrics::gap);

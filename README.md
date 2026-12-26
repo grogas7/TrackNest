@@ -3,10 +3,10 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Status: Milestone 6.** Arrange audio and MIDI on several tracks, with VST3 plugins on
+**Status: Milestone 6.5.** Arrange audio and MIDI on several tracks, with VST3 plugins on
 each, and mix them with sends, return tracks and automation. Audio and MIDI can be
-recorded, and MIDI edited in a piano roll. Projects can be saved and opened again. See
-[docs/ROADMAP.md](docs/ROADMAP.md).
+recorded, and MIDI edited in a piano roll. Projects can be saved and opened again. The look
+of the app can be changed, down to single colours. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Requirements
 
@@ -52,7 +52,7 @@ File > Insert test tone adds a 440 Hz tone for quick checks.
 | To | Do this |
 | --- | --- |
 | Start, open, save a project | Ctrl+N, Ctrl+O, Ctrl+S, and Ctrl+Shift+S for Save as |
-| Change the preferences | Ctrl+comma |
+| Change the settings and the colours | Ctrl+comma |
 | Quit | Ctrl+Q |
 | Play or stop | Space |
 | Move the playhead | Click the ruler, or Home for the start |
@@ -69,8 +69,18 @@ File > Insert test tone adds a 440 Hz tone for quick checks.
 | Record audio | Press the R button on the track, then the R key. The same key stops |
 | Record MIDI | Press the MIDI button on the track, then the R key |
 | Show the mixer, piano roll, on-screen keyboard | F3, F4, F5 |
+| Show the actions panel, the browser | F6, F7 |
+| Change a track's colour | Click the colour at its left, or right-click its name |
+| Count bars or seconds | Right-click the ruler |
 
 On macOS, use Cmd instead of Ctrl.
+
+**The window.** The actions panel at the left has the most useful commands with their
+shortcuts. Each track has its name, inputs and gain at the left, and its plugins, level, mute
+and solo at the right. The browser at the right finds plugins by name, maker or kind: click a
+star to keep one in Favourites, and double-click to add one to the current track. Its other
+tabs have the current track's plugins, with their editors and parameters, and the audio
+device. The transport is along the bottom, with the time, the bar and beat, and the tempo.
 
 **Mixer.** Each track has a strip with its plugins, sends, pan, fader, level meter, MIDI
 input and output. A return track collects what other tracks send to it, or have as their
@@ -79,21 +89,20 @@ output, so that they can share an effect or a fader. Add one with + Return, then
 Click a send's name to put it before or after the fader. Routes that would feed back are
 greyed out.
 
-**Automation.** Press A on a track to choose what to automate: volume, pan, sends or any
+**Automation.** Press the curve icon on a track to choose what to automate: volume, pan, sends or any
 plugin parameter. In the lane that appears, click to add a point, drag to move it, and
 right-click or double-click to delete it. While two or more points control a fader, it
 follows them and cannot be moved; On in the lane's header switches them off.
 
-**MIDI.** Add an instrument from the Plugins tab. The 4OSC synth is built in, so this
+**MIDI.** Add an instrument from the browser. The 4OSC synth is built in, so this
 works with no plugins installed. Press MIDI on the track to arm it: it then plays whatever
 comes from your MIDI keyboard, or from the on-screen one. In the piano roll, click to
 draw a note, drag to move it, drag its right edge to change its length, and right-click
 or press Delete to remove it. Shift-drag selects several, and the arrow keys move them.
 
-The panel on the right has the current track's plugins, with their editors and
-parameters, and a tab for the audio device. New plugins are found at launch; Rescan
-checks every one again, including any that failed before. Buffer sizes the device
-refuses are greyed out, and your choice of device is kept for the next launch.
+New plugins are found at launch; Rescan checks every one again, including any that failed
+before. Buffer sizes the device refuses are greyed out, and your choice of device is kept
+for the next launch.
 
 The device and latency are also logged on every change and each time playback starts:
 
@@ -104,7 +113,7 @@ The device and latency are also logged on every change and each time playback st
 
 `ctest --preset debug` runs the unit tests, which cover editing, undo, the mouse on the
 timeline, automation lanes and piano roll, audio and MIDI recording, what mixing and
-routing do to the sound, and saving and opening projects. They are part of the debug app, so build that
+routing do to the sound, saving and opening projects, and colour schemes. They are part of the debug app, so build that
 first. `DAW --run-tests=Projects` runs one group on its own.
 
 ## Projects
@@ -112,7 +121,7 @@ first. `DAW --run-tests=Projects` runs one group on its own.
 A project is one `.tracktionedit` file, in Tracktion Engine's own XML format. It holds the
 tracks, clips, notes, plugins with their settings, sends, outputs, automation, the mix, the
 tempo and the loop. New ones are offered a place in `Documents/DAW Projects`, which you can
-change in the preferences.
+change in the settings.
 
 - **Audio is not inside the file**, only the paths to it. Audio in the project's folder, or
   in a folder below it, is found again if you move or copy the whole folder.
@@ -129,15 +138,36 @@ change in the preferences.
   never touches your project file. If the app or the computer crashes, the app offers to
   recover the backup the next time it starts.
 
-## Preferences and files the app keeps
+## Appearance
 
-File > Preferences has the folders searched for VST3 plugins, the project folder, how often
-to autosave, and the size of the interface. The app keeps its files in `%APPDATA%\DAW` on
+File > Settings > Appearance changes how the app looks. Everything applies at once and is kept
+for the next launch.
+
+- **Schemes:** Default Dark, Midnight Blue, Charcoal, High Contrast and Mauve.
+- **Your own colours:** Show editor lets you change the background, panels, accent, selection,
+  playhead, waveforms and the eight track colours. The whole app follows while you choose, and
+  Cancel puts everything back. Text, borders and buttons are worked out from the panel colour,
+  so that they stay readable. Each scheme keeps its own changes.
+- **Track colours:** a new track gets the scheme's colour that is used least. It is saved with
+  the project as a place in the scheme's list, so it changes along with the scheme. A colour
+  you pick yourself with "Another colour" stays as it is.
+- **Switches** for waveforms, clip names, clips that follow their track's colour, colours for
+  new tracks, moving panels, a simplified interface, bars or seconds on the ruler, and which
+  side the browser is on.
+
+In the code, [src/Theme.h](src/Theme.h) has the colours by purpose. Apart from the black and
+white of piano keys, nothing else names one. All icons are drawn in
+[src/Icons.cpp](src/Icons.cpp).
+
+## Settings and files the app keeps
+
+File > Settings also has the audio device, the folders searched for VST3 plugins, a list of
+the shortcuts, the project folder, and how often to autosave. The app keeps its files in `%APPDATA%\DAW` on
 Windows and `~/Library/DAW` on macOS:
 
 | File | Has |
 | --- | --- |
-| `Preferences.xml` | The preferences above, and the recent projects |
+| `Preferences.xml` | The settings above, the appearance, favourite plugins and recent projects |
 | `Settings.xml` | Tracktion's settings: the audio device, inputs, and plugins found |
 | `Autosave` | The backup of unsaved changes, and the last one you chose not to recover |
 | `Recordings` | Audio recorded in projects that were not saved yet |
@@ -230,7 +260,11 @@ round trip that the app shows.
 - **Notes cannot be copied and pasted** in the piano roll.
 - **Overlapping clips on one track play together.**
 - **Clips cannot be selected by dragging a box around them.** Shift-click instead.
-- **The timeline's ruler shows seconds only.** The piano roll shows bars and beats.
+- **The tempo can be seen but not changed.** It is 120 BPM in 4/4, unless a project says
+  otherwise.
+- **Shortcuts cannot be changed, and English is the only language.** The settings mark both as
+  coming later.
+- **Which panels are open is not remembered** when the app closes.
 - **Clips refer to the imported files where they are.** Only recordings are copied into a
   project. If you move or delete an imported file, its clips go offline.
 - **Debug builds report a 64-byte leak on exit** if a plugin's editor was opened: one

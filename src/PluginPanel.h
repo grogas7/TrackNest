@@ -45,6 +45,7 @@ private:
     bool isShowingScanProgress = true;
     int loggedLatency = 0;
     ParameterPanel parameterPanel;
+    juce::Rectangle<int> latencyArea, emptyArea;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginPanel)
 };

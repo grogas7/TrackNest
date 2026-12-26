@@ -1,10 +1,10 @@
-#include "DarkLookAndFeel.h"
 #include "MainComponent.h"
 #include "NativeTitleBar.h"
 #include "PlaybackSession.h"
 #include "Preferences.h"
 #include "ProjectCommands.h"
 #include "ProjectFile.h"
+#include "ThemeManager.h"
 
 #if DAW_INCLUDE_TESTS
  #include "../tests/TestRunner.h"
@@ -22,11 +22,12 @@ class MainWindow final : public juce::DocumentWindow,
                          private juce::ChangeListener
 {
 public:
-    MainWindow (PlaybackSession& s, ProjectCommands& p, Preferences& prefs)
-        : DocumentWindow (JUCE_APPLICATION_NAME_STRING, palette::background, DocumentWindow::allButtons),
+    MainWindow (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, ThemeManager& t)
+        : DocumentWindow (JUCE_APPLICATION_NAME_STRING, palette::canvas(), DocumentWindow::allButtons),
           session (s),
           projects (p),
-          preferences (prefs)
+          preferences (prefs),
+          themes (t)
     {
         applyInterfaceScale();
         setUsingNativeTitleBar (true);
@@ -67,7 +68,7 @@ public:
 private:
     void createContent (bool shouldSetWindowSize)
     {
-        auto content = std::make_unique<MainComponent> (session, projects, preferences, view);
+        auto content = std::make_unique<MainComponent> (session, projects, preferences, themes, view);
 
         // On the window rather than the content, so they work wherever the focus is.
         addKeyListener (content->getShortcuts());
@@ -122,6 +123,7 @@ private:
     PlaybackSession& session;
     ProjectCommands& projects;
     Preferences& preferences;
+    ThemeManager& themes;
     MainComponent::View view;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
@@ -168,9 +170,10 @@ public:
 
         const auto folder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile (getApplicationName());
         preferences = std::make_unique<Preferences> (folder);
+        themes = std::make_unique<ThemeManager> (*preferences, lookAndFeel);
         session = std::make_unique<PlaybackSession> (*preferences);
         projects = std::make_unique<ProjectCommands> (*session, *preferences, folder.getChildFile ("Autosave"));
-        mainWindow = std::make_unique<MainWindow> (*session, *projects, *preferences);
+        mainWindow = std::make_unique<MainWindow> (*session, *projects, *preferences, *themes);
 
         // Once the window is there to show questions and progress in.
         juce::MessageManager::callAsync ([this, commandLine]
@@ -210,6 +213,7 @@ public:
         mainWindow.reset();
         projects.reset();
         session.reset();
+        themes.reset();
         preferences.reset();
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
 
@@ -230,6 +234,7 @@ private:
     DarkLookAndFeel lookAndFeel;
     std::unique_ptr<juce::FileLogger> logger;
     std::unique_ptr<Preferences> preferences;
+    std::unique_ptr<ThemeManager> themes;
     std::unique_ptr<PlaybackSession> session;
     std::unique_ptr<ProjectCommands> projects;
     std::unique_ptr<MainWindow> mainWindow;

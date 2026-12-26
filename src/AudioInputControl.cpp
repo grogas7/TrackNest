@@ -1,7 +1,7 @@
 #include "AudioInputControl.h"
 
 #include "AudioInputs.h"
-#include "DarkLookAndFeel.h"
+#include "Widgets.h"
 
 namespace te = tracktion;
 
@@ -10,14 +10,13 @@ AudioInputControl::AudioInputControl (te::AudioTrack& t)
       meter ([this] { return audioInputs::isArmed (*track) ? audioInputs::getLevelMeasurer (*track) : nullptr; })
 {
     armButton.setTitle ("Arm audio");
-    armButton.setColour (juce::TextButton::buttonOnColourId, palette::record);
+    theme::setOnToken (armButton, Token::record);
     armButton.onClick = [this] { audioInputs::setArmed (*track, ! audioInputs::isArmed (*track)); };
     inputButton.onClick = [this] { showMenu(); };
 
     for (auto* button : { &armButton, &inputButton })
     {
-        button->setWantsKeyboardFocus (false);
-        button->setMouseClickGrabsKeyboardFocus (false);
+        widgets::keepFocusAway (*button);
         addAndMakeVisible (button);
     }
 
@@ -56,16 +55,17 @@ void AudioInputControl::refresh()
 void AudioInputControl::resized()
 {
     auto area = getLocalBounds();
-    armButton.setBounds (area.removeFromLeft (24));
+    armButton.setBounds (area.removeFromLeft (22).withHeight (kHeight - 4));
     area.removeFromLeft (3);
 
     if (meter.isVisible())
     {
+        // Squeezes the button a little, so that nothing around it moves.
         meter.setBounds (area.removeFromBottom (5));
         area.removeFromBottom (1);
     }
 
-    inputButton.setBounds (area);
+    inputButton.setBounds (area.withHeight (juce::jmin (area.getHeight(), kHeight - 4)));
 }
 
 void AudioInputControl::showMenu()

@@ -1,7 +1,7 @@
 #include "KeyboardPanel.h"
 
-#include "DarkLookAndFeel.h"
 #include "MidiInputs.h"
+#include "Widgets.h"
 
 namespace
 {
@@ -12,21 +12,63 @@ constexpr int kNumWhiteKeys = 43;
 
 } // namespace
 
+void KeyboardPanel::Keys::drawWhiteNote (int note, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver, juce::Colour, juce::Colour)
+{
+    auto colour = findColour (whiteNoteColourId);
+
+    if (isDown)         colour = findColour (keyDownOverlayColourId);
+    else if (isOver)    colour = colour.overlaidWith (findColour (mouseOverKeyOverlayColourId));
+
+    // JUCE fills everything behind the keys with their own colour, and does not let that be
+    // changed. This shows between them.
+    g.setColour (palette::canvas());
+    g.fillRect (area);
+
+    const auto key = area.reduced (0.75f, 0.0f).withTrimmedBottom (1.0f);
+    juce::Path shape;
+    shape.addRoundedRectangle (key.getX(), key.getY(), key.getWidth(), key.getHeight(), 3.5f, 3.5f, false, false, true, true);
+    g.setColour (colour);
+    g.fillPath (shape);
+
+    if (note % 12 == 0)
+    {
+        g.setColour (isDown ? theme::getContrasting (colour) : findColour (textLabelColourId));
+        g.setFont (juce::FontOptions (juce::jmin (13.0f, area.getWidth() * 0.55f)));
+        g.drawText (juce::MidiMessage::getMidiNoteName (note, true, true, getOctaveForMiddleC()), key.withTrimmedBottom (5.0f),
+                    juce::Justification::centredBottom, false);
+    }
+}
+
+void KeyboardPanel::Keys::drawBlackNote (int, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver, juce::Colour)
+{
+    auto colour = findColour (blackNoteColourId);
+
+    if (isDown)         colour = findColour (keyDownOverlayColourId);
+    else if (isOver)    colour = colour.overlaidWith (findColour (mouseOverKeyOverlayColourId));
+
+    juce::Path shape;
+    shape.addRoundedRectangle (area.getX(), area.getY(), area.getWidth(), area.getHeight(), 3.0f, 3.0f, false, false, true, true);
+    g.setColour (colour);
+    g.fillPath (shape);
+
+    // The front edge, which goes down with the key.
+    if (! isDown)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.1f));
+        g.fillRoundedRectangle (area.reduced (2.0f, 0.0f).withTrimmedTop (area.getHeight() * 0.86f).withTrimmedBottom (3.0f), 1.5f);
+    }
+}
+
 KeyboardPanel::KeyboardPanel (EditCommands& c)
     : commands (c)
 {
-    hint.setFont (fonts::body());
-    hint.setColour (juce::Label::textColourId, palette::mutedText);
+    widgets::style (hint, fonts::body(), Token::secondaryText);
     addAndMakeVisible (hint);
 
     keyboard.setAvailableRange (kLowestKey, kHighestKey);
     keyboard.setOctaveForMiddleC (4);
     keyboard.setKeyPressBaseOctave (5);
     keyboard.setVelocity (0.8f, true);
-    keyboard.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, palette::text);
-    keyboard.setColour (juce::MidiKeyboardComponent::blackNoteColourId, palette::background);
-    keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, palette::accent);
-    keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, palette::accent.withAlpha (0.35f));
     keyboard.setTitle ("On-screen keyboard");
     addAndMakeVisible (keyboard);
 
@@ -67,7 +109,11 @@ void KeyboardPanel::timerCallback()
 
 void KeyboardPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::panel);
+    g.fillAll (palette::panel());
+
+    // A dark bed for the keys, which shows between them.
+    g.setColour (palette::canvas());
+    g.fillRoundedRectangle (keyboard.getBounds().expanded (3, 3).toFloat(), 4.0f);
 }
 
 void KeyboardPanel::resized()
@@ -76,5 +122,5 @@ void KeyboardPanel::resized()
     hint.setBounds (area.removeFromTop (24));
     area.removeFromTop (4);
     keyboard.setKeyWidth (juce::jmax (12.0f, (float) area.getWidth() / (float) kNumWhiteKeys));
-    keyboard.setBounds (area.withHeight (juce::jmin (area.getHeight(), 180)));
+    keyboard.setBounds (area.withHeight (juce::jmin (area.getHeight(), 200)));
 }

@@ -12,7 +12,7 @@ class PluginWindow final : public juce::DocumentWindow
 {
 public:
     PluginWindow (te::Plugin& p, PluginWindowProvider& w)
-        : DocumentWindow (p.getName(), palette::background, DocumentWindow::closeButton),
+        : DocumentWindow (p.getName(), palette::canvas(), DocumentWindow::closeButton),
           plugin (p),
           provider (w)
     {

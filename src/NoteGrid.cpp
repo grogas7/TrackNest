@@ -1,6 +1,7 @@
 #include "NoteGrid.h"
 
-#include "DarkLookAndFeel.h"
+#include "Theme.h"
+#include "TrackColours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -152,7 +153,7 @@ bool NoteGrid::isOnRightEdge (const te::MidiNote& note, float x) const
 //==============================================================================
 void NoteGrid::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::background);
+    g.fillAll (palette::canvas());
 
     if (clip == nullptr)
         return;
@@ -165,11 +166,11 @@ void NoteGrid::paint (juce::Graphics& g)
 
         if (! isBlackKey (pitch))
         {
-            g.setColour (palette::panel);
+            g.setColour (palette::lane());
             g.fillRect (visible.getX(), y, visible.getWidth(), kRowHeight);
         }
 
-        g.setColour (palette::outline.withAlpha (pitch % 12 == 0 ? 0.9f : 0.3f));
+        g.setColour (palette::border().withAlpha (pitch % 12 == 0 ? 0.9f : 0.35f));
         g.fillRect (visible.getX(), y + kRowHeight - 1, visible.getWidth(), 1);
     }
 
@@ -189,11 +190,12 @@ void NoteGrid::paint (juce::Graphics& g)
         const auto isBar = isBeat && std::abs (barsAndBeats.beats.inBeats() - std::round (barsAndBeats.beats.inBeats())) < 0.001
                         && (int) std::round (barsAndBeats.beats.inBeats()) % juce::jmax (1, barsAndBeats.numerator) == 0;
 
-        g.setColour (palette::outline.withAlpha (isBar ? 1.0f : (isBeat ? 0.65f : 0.3f)));
-        g.fillRect (juce::roundToInt (beatToX (beat)), visible.getY(), isBar ? 2 : 1, visible.getHeight());
+        g.setColour (isBar ? palette::mutedText().withAlpha (0.7f) : palette::border().withAlpha (isBeat ? 0.85f : 0.4f));
+        g.fillRect (juce::roundToInt (beatToX (beat)), visible.getY(), 1, visible.getHeight());
     }
 
-    g.setFont (fonts::caption());
+    g.setFont (juce::FontOptions (12.0f));
+    const auto clipColour = trackColours::getForClip (*clip);
 
     for (const auto& note : getShownNotes())
     {
@@ -204,14 +206,15 @@ void NoteGrid::paint (juce::Graphics& g)
 
         // Louder notes are brighter.
         const auto brightness = 0.45f + 0.55f * (float) note.velocity / 127.0f;
-        g.setColour (note.isSelected ? palette::text : palette::accent.withMultipliedBrightness (brightness));
-        g.fillRoundedRectangle (bounds, 2.0f);
-        g.setColour (note.isSelected ? palette::accent : palette::background);
-        g.drawRoundedRectangle (bounds, 2.0f, 1.0f);
+        const auto colour = note.isSelected ? palette::text() : clipColour.withMultipliedBrightness (brightness);
+        g.setColour (colour);
+        g.fillRoundedRectangle (bounds, 2.5f);
+        g.setColour (note.isSelected ? clipColour : colour.darker (0.5f));
+        g.drawRoundedRectangle (bounds, 2.5f, note.isSelected ? 1.5f : 1.0f);
 
         if (bounds.getWidth() > 28.0f)
         {
-            g.setColour (palette::onAccent);
+            g.setColour (theme::getContrasting (colour));
             g.drawText (juce::MidiMessage::getMidiNoteName (note.pitch, true, true, 4), bounds.reduced (4.0f, 0.0f),
                         juce::Justification::centredLeft, false);
         }
@@ -219,9 +222,9 @@ void NoteGrid::paint (juce::Graphics& g)
 
     if (drag.type == DragType::select)
     {
-        g.setColour (palette::accent.withAlpha (0.2f));
+        g.setColour (palette::accent().withAlpha (0.2f));
         g.fillRect (drag.area);
-        g.setColour (palette::accent);
+        g.setColour (palette::accent());
         g.drawRect (drag.area);
     }
 }

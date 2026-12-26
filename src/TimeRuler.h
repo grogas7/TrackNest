@@ -2,7 +2,7 @@
 
 #include "TimelineScale.h"
 
-/** Seconds along the top of the timeline. Click or drag the numbers to move the
+/** Bars or seconds along the top of the timeline. Click or drag the numbers to move the
     playhead. Drag along the strip above them to set the loop region, or drag one of
     its ends to adjust it.
 */
@@ -12,6 +12,10 @@ class TimeRuler final : public juce::Component,
 {
 public:
     TimeRuler (tracktion::TransportControl&, const TimelineScale&);
+
+    /** Called when the user chooses between bars and seconds. */
+    std::function<void (bool showBars)> onUnitChange;
+    void showUnitMenu();
 
     void paint (juce::Graphics&) override;
     void mouseMove (const juce::MouseEvent&) override;
@@ -28,7 +32,7 @@ private:
     tracktion::TransportControl& transport;
     const TimelineScale& scale;
 
-    bool isSettingLoop = false;
+    bool isSettingLoop = false, isShowingMenu = false;
     tracktion::TimePosition loopAnchor;
 
     tracktion::TimeRange shownLoop;

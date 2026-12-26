@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Theme.h"
+
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_events/juce_events.h>
 
@@ -41,6 +43,15 @@ public:
     /** 1.0 is the normal size. */
     double getInterfaceScale();
     void setInterfaceScale (double);
+
+    //==============================================================================
+    /** Use ThemeManager to change this, so that it takes effect. */
+    Appearance getAppearance();
+    void setAppearance (const Appearance&);
+
+    /** Plugins marked with a star in the browser, by their identifiers. */
+    juce::StringArray getFavouritePlugins();
+    void setFavouritePlugin (const juce::String& identifier, bool);
 
 private:
     juce::PropertiesFile& getFile()             { return *properties.getUserSettings(); }

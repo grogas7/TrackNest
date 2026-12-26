@@ -20,6 +20,7 @@ public:
     void paint (juce::Graphics&) override;
 
 private:
+    juce::Colour getColour() const;
     void drawMissing (juce::Graphics&, juce::Rectangle<int>);
     void drawWaveform (juce::Graphics&, juce::Rectangle<int>);
     void drawNotes (juce::Graphics&, juce::Rectangle<int>, tracktion::MidiClip&);

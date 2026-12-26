@@ -2,19 +2,16 @@
 
 #include "EditCommands.h"
 #include "Icons.h"
+#include "LevelMeter.h"
 
-/** Play, stop, record, loop, undo and redo, with a position and tempo readout. The buttons at
-    the end show and hide the side panels.
+/** Along the bottom of the window: undo and redo, the transport's buttons, and where it is
+    in time and in bars, with the tempo and the level of the master.
 */
 class TransportBar final : public juce::Component,
                            private juce::Timer
 {
 public:
     TransportBar (EditCommands&, std::function<void()> togglePlayback, std::function<void()> toggleRecording);
-
-    /** Called when a panel button is pressed. */
-    std::function<void()> onToggleLeftPanel, onToggleRightPanel, onToggleBottomPanel;
-    void setPanelsShown (bool left, bool right, bool bottom);
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -23,19 +20,30 @@ private:
     void timerCallback() override;
     void stopOrRewind();
 
+    /** A number with a small name beside it. */
+    struct Readout
+    {
+        juce::String name;
+        juce::Label value;
+        juce::Rectangle<int> nameArea;
+    };
+
+    void addReadout (Readout&, const juce::String& name, const juce::String& title, float digitHeight);
+
     EditCommands& commands;
     tracktion::Edit& edit;
 
-    IconButton playButton { "Play", icons::play() },
+    IconButton undoButton { "Undo", icons::undo(), IconButton::Style::flat },
+               redoButton { "Redo", icons::redo(), IconButton::Style::flat },
+               startButton { "Return to start", icons::toStart() },
                stopButton { "Stop", icons::stop() },
+               playButton { "Play", icons::play() },
                recordButton { "Record", icons::record() },
-               loopButton { "Loop", icons::loop() },
-               undoButton { "Undo", icons::undo() },
-               redoButton { "Redo", icons::redo() },
-               leftPanelButton { "Browser panel", icons::leftPanel() },
-               rightPanelButton { "Inspector panel", icons::rightPanel() },
-               bottomPanelButton { "Bottom panel", icons::bottomPanel() };
-    juce::Label positionLabel, tempoLabel;
+               loopButton { "Loop", icons::loop() };
+
+    Readout position, bars, tempo, signature;
+    LevelMeter masterMeter;
+    juce::Rectangle<int> display, meterName;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransportBar)
 };

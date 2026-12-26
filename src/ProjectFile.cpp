@@ -3,6 +3,7 @@
 #include "HostBehaviour.h"
 #include "Log.h"
 #include "PluginChain.h"
+#include "TrackColours.h"
 
 namespace te = tracktion;
 
@@ -114,6 +115,9 @@ std::unique_ptr<te::Edit> projectFile::createNew (te::Engine& engine)
 {
     auto edit = te::Edit::createSingleTrackEdit (engine);
     edit->ensureNumberOfAudioTracks (2);
+
+    for (auto* track : te::getAudioTracks (*edit))
+        trackColours::assign (*track, nullptr);
 
     // Tracktion refuses to loop over nothing, so start with a region to adjust.
     edit->getTransport().setLoopRange ({ te::TimePosition(), te::TimeDuration::fromSeconds (4.0) });

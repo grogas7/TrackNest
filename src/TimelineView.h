@@ -1,11 +1,15 @@
 #pragma once
 
 #include "EditWatcher.h"
+#include "GlobalRows.h"
 #include "TimeRuler.h"
 #include "TrackArea.h"
 #include "TrackHeader.h"
+#include "TrackStrip.h"
 
-/** The arrangement: ruler, track headers, lanes and playhead. */
+/** The arrangement: ruler, tempo and master, then each track's header, lane and strip, with
+    the playhead over it all.
+*/
 class TimelineView final : public juce::Component,
                            private juce::ChangeListener,
                            private juce::ScrollBar::Listener
@@ -14,18 +18,22 @@ public:
     explicit TimelineView (EditCommands&);
     ~TimelineView() override;
 
-    /** Called when the user asks for a track's plugins. */
-    std::function<void()> onShowPlugins;
+    /** Called when the user asks for a track's plugins, or for one to add. */
+    std::function<void()> onShowPlugins, onAddPlugin;
     std::function<void (const juce::String&)> onImportError;
 
     /** Called when the user asks for the notes of a MIDI clip, with the clip selected. */
     std::function<void()> onEditNotes;
+
+    /** Called when the user chooses what the ruler counts. */
+    std::function<void (bool showBars)> onRulerUnitChange;
 
     /** Above 1 zooms in, keeping the playhead or the middle where it is. */
     void zoom (double factor);
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void lookAndFeelChanged() override;
 
 private:
     class Playhead;
@@ -41,17 +49,36 @@ private:
     void updateScrollBar();
     void layOutTracks();
     double getVisibleSeconds() const;
+    int getStripWidth() const                   { return isStripShown ? metrics::trackStripWidth : 0; }
 
     EditCommands& commands;
     TimelineScale scale;
 
     TimeRuler ruler;
-    IconButton addTrackButton { "Add track", icons::plus() };
-    juce::Label tracksLabel;
+    GlobalRows globalRows;
+    juce::TextButton unitButton;
+    IconButton addTrackButton { "Add track", icons::plus() }, addReturnButton { "Add return track", icons::returnTrack() };
+    juce::Label pluginsLabel;
+    bool isStripShown = true;
 
     juce::Viewport viewport;
-    juce::Component content;
+
+    /** Holds everything that scrolls. */
+    struct Content final : public juce::Component
+    {
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (palette::canvas());
+            g.setColour (palette::panel());
+            g.fillRect (getLocalBounds().withHeight (tracksHeight));
+        }
+
+        int tracksHeight = 0;
+    };
+
+    Content content;
     juce::OwnedArray<TrackHeader> headers;
+    juce::OwnedArray<TrackStrip> strips;
     juce::OwnedArray<AutomationLaneHeader> laneHeaders;
     TrackArea trackArea;
     juce::ScrollBar scrollBar { false };

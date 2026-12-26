@@ -1,7 +1,8 @@
 #include "TimelineView.h"
 
-#include "DarkLookAndFeel.h"
+#include "TimeGrid.h"
 #include "TrackRows.h"
+#include "Widgets.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,7 +13,10 @@ namespace
 {
 
 constexpr int kRulerHeight = 38;
-constexpr int kScrollBarHeight = 12;
+constexpr int kScrollBarHeight = 11;
+
+// Narrower than this, the tracks need the room more than their strips do.
+constexpr int kMinWidthForStrips = 640;
 
 } // namespace
 
@@ -58,8 +62,8 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.setColour (palette::text);
-        g.fillRect (x, 0, 1, getHeight());
+        g.setColour (palette::playhead());
+        g.fillRect (x, kRulerHeight - 9, 1, getHeight());
 
         juce::Path marker;
         marker.addTriangle ((float) x - 5.0f, (float) kRulerHeight - 9.0f, (float) x + 6.0f, (float) kRulerHeight - 9.0f,
@@ -68,7 +72,13 @@ public:
     }
 
 private:
-    void repaintLine()      { repaint (x - 6, 0, 13, getHeight()); }
+    void repaintLine()
+    {
+        // The line is thin, and the marker at its top is not. Everything below them is drawn
+        // again as well, so it matters how much that is.
+        repaint (x - 6, kRulerHeight - 10, 13, 10);
+        repaint (x, kRulerHeight, 1, getHeight() - kRulerHeight);
+    }
 
     te::Edit& edit;
     const TimelineScale& scale;
@@ -84,18 +94,35 @@ private:
 TimelineView::TimelineView (EditCommands& c)
     : commands (c),
       ruler (c.getEdit().getTransport(), scale),
+      globalRows (c, scale),
       trackArea (c, scale),
       watcher (c.getEdit(), [this] { refresh(); })
 {
-    tracksLabel.setText ("Tracks", juce::dontSendNotification);
-    tracksLabel.setFont (fonts::body());
-    tracksLabel.setColour (juce::Label::textColourId, palette::mutedText);
-    addAndMakeVisible (tracksLabel);
+    unitButton.setTooltip ("What the ruler counts: bars and beats, or minutes and seconds");
+    unitButton.setTitle ("Ruler unit");
+    unitButton.onClick = [this] { ruler.showUnitMenu(); };
+    widgets::keepFocusAway (unitButton);
+    addAndMakeVisible (unitButton);
 
+    ruler.onUnitChange = [this] (bool showBars)
+    {
+        if (onRulerUnitChange != nullptr)
+            onRulerUnitChange (showBars);
+    };
+
+    addTrackButton.setIconToken (Token::accent);
     addTrackButton.onClick = [this] { commands.addTrack(); };
     addAndMakeVisible (addTrackButton);
+    addReturnButton.setTooltip ("Add a return track, for effects that several tracks share");
+    addReturnButton.onClick = [this] { commands.addReturnTrack(); };
+    addAndMakeVisible (addReturnButton);
+
+    pluginsLabel.setText ("Plugins and level", juce::dontSendNotification);
+    widgets::style (pluginsLabel, fonts::caption(), Token::mutedText);
+    addAndMakeVisible (pluginsLabel);
 
     addAndMakeVisible (ruler);
+    addAndMakeVisible (globalRows);
 
     trackArea.onWheel = [this] (const auto& e, const auto& wheel) { return handleWheel (e, wheel); };
     trackArea.onImportError = [this] (const auto& message)
@@ -138,26 +165,47 @@ TimelineView::~TimelineView()
 //==============================================================================
 void TimelineView::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::panel);
+    g.fillAll (palette::header());
+    g.setColour (palette::border());
+    g.fillRect (0, kRulerHeight - 1, getWidth(), 1);
+}
+
+void TimelineView::lookAndFeelChanged()
+{
+    // The switches for what clips and strips show are part of how the app looks.
+    refresh();
+    resized();
 }
 
 void TimelineView::resized()
 {
+    isStripShown = ! theme::getAppearance().isSimplified && getWidth() >= kMinWidthForStrips;
+    unitButton.setButtonText (timeGrid::getUnit() == timeGrid::Unit::bars ? "Bars" : "Time");
     auto area = getLocalBounds();
 
     auto top = area.removeFromTop (kRulerHeight);
-    auto corner = top.removeFromLeft (metrics::trackHeaderWidth).reduced (metrics::gap, 6);
-    addTrackButton.setBounds (corner.removeFromRight (26));
-    tracksLabel.setBounds (corner);
-    ruler.setBounds (top);
+    auto corner = top.removeFromLeft (metrics::trackHeaderWidth).reduced (metrics::gap, 7);
+    addReturnButton.setBounds (corner.removeFromRight (28));
+    corner.removeFromRight (4);
+    addTrackButton.setBounds (corner.removeFromRight (28));
+    unitButton.setBounds (corner.removeFromLeft (52));
 
+    // The vertical scroll bar is beside the strips, but only when it is needed, so the ruler
+    // ends where the lanes do with or without it.
     auto bottom = area.removeFromBottom (kScrollBarHeight);
-    scrollBar.setBounds (bottom.withTrimmedLeft (metrics::trackHeaderWidth));
-
+    auto rows = area.removeFromTop (GlobalRows::kHeight);
     viewport.setBounds (area);
-    playhead->setBounds (area.withTrimmedLeft (metrics::trackHeaderWidth).withTop (0));
-
     layOutTracks();
+
+    const auto lanesWidth = trackArea.getWidth();
+    ruler.setBounds (top.removeFromLeft (lanesWidth));
+    pluginsLabel.setVisible (isStripShown);
+    pluginsLabel.setBounds (top.withTrimmedLeft (10));
+    globalRows.setStripShown (isStripShown);
+    globalRows.setBounds (rows.withWidth (content.getWidth()));
+    scrollBar.setBounds (bottom.withTrimmedLeft (metrics::trackHeaderWidth).withWidth (lanesWidth));
+    playhead->setBounds (juce::Rectangle<int> (metrics::trackHeaderWidth, 0, lanesWidth, area.getBottom()));
+
     updateScrollBar();
 }
 
@@ -170,11 +218,21 @@ void TimelineView::layOutTracks()
     const auto height = juce::jmax (viewport.getHeight(), tracksHeight + metrics::trackHeight / 2);
     const auto width = viewport.getWidth() - (height > viewport.getHeight() ? viewport.getScrollBarThickness() : 0);
 
+    content.tracksHeight = tracksHeight;
     content.setSize (juce::jmax (0, width), height);
-    trackArea.setBounds (content.getLocalBounds().withTrimmedLeft (metrics::trackHeaderWidth));
+    trackArea.setBounds (content.getLocalBounds().withTrimmedLeft (metrics::trackHeaderWidth).withTrimmedRight (getStripWidth()));
 
     for (int i = 0; i < headers.size(); ++i)
+    {
         headers[i]->setBounds (0, rows.getTop (i), metrics::trackHeaderWidth, metrics::trackHeight);
+        headers[i]->setStripShown (isStripShown);
+    }
+
+    for (int i = 0; i < strips.size(); ++i)
+    {
+        strips[i]->setVisible (isStripShown);
+        strips[i]->setBounds (content.getWidth() - metrics::trackStripWidth, rows.getTop (i), metrics::trackStripWidth, metrics::trackHeight);
+    }
 
     int laneIndex = 0;
 
@@ -196,13 +254,27 @@ void TimelineView::refresh()
     if (! isUnchanged)
     {
         headers.clear();
+        strips.clear();
+
+        const auto showPlugins = [this]
+        {
+            if (onShowPlugins != nullptr)
+                onShowPlugins();
+        };
 
         for (auto* track : tracks)
-            content.addAndMakeVisible (headers.add (new TrackHeader (commands, *track, [this]
+        {
+            content.addAndMakeVisible (headers.add (new TrackHeader (commands, *track, showPlugins)));
+
+            auto* strip = strips.add (new TrackStrip (commands, *track));
+            strip->onShowPlugins = showPlugins;
+            strip->onAddPlugin = [this]
             {
-                if (onShowPlugins != nullptr)
-                    onShowPlugins();
-            })));
+                if (onAddPlugin != nullptr)
+                    onAddPlugin();
+            };
+            content.addAndMakeVisible (strip);
+        }
     }
 
     juce::Array<std::pair<te::AudioTrack*, te::AutomatableParameter*>> lanes;
@@ -220,15 +292,24 @@ void TimelineView::refresh()
             content.addAndMakeVisible (laneHeaders.add (new AutomationLaneHeader (commands, *track, *parameter)));
     }
 
+    // One more track can make the difference for the scroll bar, and so for the width.
+    const auto oldWidth = trackArea.getWidth();
     layOutTracks();
+
+    if (trackArea.getWidth() != oldWidth)
+        resized();
 
     for (auto* header : headers)
         header->refresh();
+
+    for (auto* strip : strips)
+        strip->refresh();
 
     for (auto* header : laneHeaders)
         header->refresh();
 
     trackArea.refresh();
+    globalRows.repaint();
     updateScrollBar();
 }
 
@@ -243,6 +324,9 @@ void TimelineView::changeListenerCallback (juce::ChangeBroadcaster* source)
 
     for (auto* header : headers)
         header->repaint();
+
+    for (auto* strip : strips)
+        strip->repaint();
 
     trackArea.repaint();
 }
@@ -277,6 +361,8 @@ void TimelineView::scrollTo (double seconds)
 void TimelineView::scaleChanged()
 {
     ruler.repaint();
+    globalRows.repaint();
+    trackArea.repaint();
     trackArea.layOutClips();
     playhead->update();
     updateScrollBar();

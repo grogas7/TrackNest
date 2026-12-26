@@ -1,6 +1,6 @@
 #include "MixerPanel.h"
 
-#include "DarkLookAndFeel.h"
+#include "Widgets.h"
 
 #include <algorithm>
 
@@ -15,11 +15,7 @@ constexpr int kAddButtonsWidth = 84;
 
 MixerPanel::MixerPanel (EditCommands& c)
     : commands (c),
-      master (c, c.getEdit().getMasterVolumePlugin().get(), [&edit = c.getEdit()]() -> te::LevelMeasurer*
-      {
-          auto* context = edit.getCurrentPlaybackContext();
-          return context != nullptr ? &context->masterLevels : nullptr;
-      }),
+      master (c, c.getEdit().getMasterVolumePlugin().get(), [&edit = c.getEdit()] { return getMasterMeasurer (edit); }),
       watcher (c.getEdit(), [this] { refresh(); })
 {
     viewport.setViewedComponent (&content, false);
@@ -32,13 +28,12 @@ MixerPanel::MixerPanel (EditCommands& c)
 
     for (auto* button : { &addTrackButton, &addReturnButton })
     {
-        button->setWantsKeyboardFocus (false);
-        button->setMouseClickGrabsKeyboardFocus (false);
+        widgets::keepFocusAway (*button);
         content.addAndMakeVisible (button);
     }
 
     masterName.setText ("Master", juce::dontSendNotification);
-    masterName.setFont (fonts::body());
+    widgets::style (masterName, fonts::body().withStyle ("Semibold"), Token::text);
     masterName.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (masterName);
     addAndMakeVisible (master);
@@ -95,9 +90,13 @@ void MixerPanel::refresh()
 
 void MixerPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::panel);
-    g.setColour (palette::outline);
-    g.fillRect (viewport.getRight(), 0, 2, getHeight());
+    g.fillAll (palette::canvas());
+
+    const auto strip = getLocalBounds().withLeft (viewport.getRight() + 2);
+    g.setColour (palette::header());
+    g.fillRect (strip);
+    g.setColour (palette::accent());
+    g.fillRect (strip.withHeight (4));
 }
 
 void MixerPanel::resized()
@@ -109,6 +108,7 @@ void MixerPanel::resized()
 
     right.reduce (6, 6);
     masterName.setBounds (right.removeFromTop (20));
+    right.removeFromTop (6);
     master.setBounds (right);
 
     layOutStrips();

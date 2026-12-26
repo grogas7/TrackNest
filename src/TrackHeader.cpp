@@ -1,10 +1,12 @@
 #include "TrackHeader.h"
 
 #include "Automation.h"
-#include "DarkLookAndFeel.h"
 #include "MidiInputs.h"
 #include "PluginChain.h"
 #include "Routing.h"
+#include "TrackColourMenu.h"
+#include "TrackColours.h"
+#include "Widgets.h"
 
 namespace te = tracktion;
 
@@ -14,7 +16,9 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
       audioInput (t),
       gain (c)
 {
-    name.setFont (fonts::body());
+    addAndMakeVisible (colourStrip);
+
+    widgets::style (name, fonts::body().withStyle ("Semibold"), Token::text);
     name.setEditable (false, true);
     name.setTooltip ("Double-click to rename");
     name.setTitle ("Track name");
@@ -24,7 +28,7 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
 
     muteButton.setTooltip ("Mute");
     muteButton.setTitle ("Mute");
-    muteButton.setColour (juce::TextButton::buttonOnColourId, palette::warning);
+    theme::setOnToken (muteButton, Token::warning);
     muteButton.onClick = [this] { commands.setMuted (*track, ! track->isMuted (false)); };
 
     soloButton.setTooltip ("Solo");
@@ -33,7 +37,7 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
 
     midiArmButton.setTooltip ("Arm for recording MIDI, and play this track from the keyboard");
     midiArmButton.setTitle ("Arm MIDI");
-    midiArmButton.setColour (juce::TextButton::buttonOnColourId, palette::record);
+    theme::setOnToken (midiArmButton, Token::record);
     midiArmButton.onClick = [this]
     {
         commands.setCurrentTrack (*track);
@@ -41,7 +45,9 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
     };
 
     automationButton.setTooltip ("Show automation lanes");
-    automationButton.setTitle ("Automation");
+    automationButton.setIconToken (Token::secondaryText);
+    automationButton.setIconProportion (0.72f);
+    removeButton.setIconToken (Token::mutedText);
     automationButton.onClick = [this] { showAutomationMenu(); };
 
     pluginsButton.setTooltip ("Show this track's plugins");
@@ -64,8 +70,7 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
     for (juce::Button* button : { (juce::Button*) &muteButton, (juce::Button*) &soloButton, (juce::Button*) &midiArmButton,
                                   (juce::Button*) &automationButton, (juce::Button*) &pluginsButton, (juce::Button*) &removeButton })
     {
-        button->setWantsKeyboardFocus (false);
-        button->setMouseClickGrabsKeyboardFocus (false);
+        widgets::keepFocusAway (*button);
         addAndMakeVisible (button);
     }
 
@@ -78,17 +83,26 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
     audioInput.setVisible (! routing::isReturn (*track));
     midiArmButton.setVisible (! routing::isReturn (*track));
 
-    gainText.setFont (fonts::caption());
-    gainText.setColour (juce::Label::textColourId, palette::mutedText);
+    widgets::style (gainText, fonts::digits (12.0f), Token::secondaryText);
     gainText.setJustificationType (juce::Justification::centredRight);
-    gainText.setBorderSize ({});
     gainText.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (gainText);
 
     if (auto* plugin = track->getVolumePlugin())
         gain.setParameter (plugin->volParam);
 
+    setStripShown (true);
     refresh();
+}
+
+void TrackHeader::setStripShown (bool shouldBeShown)
+{
+    isStripShown = shouldBeShown;
+
+    for (auto* button : { &muteButton, &soloButton, &pluginsButton })
+        button->setVisible (! isStripShown);
+
+    resized();
 }
 
 void TrackHeader::refresh()
@@ -171,51 +185,83 @@ void TrackHeader::paint (juce::Graphics& g)
 {
     const auto isCurrent = commands.getCurrentTrack() == track.get();
 
-    g.fillAll (isCurrent ? palette::control : palette::panel);
+    g.fillAll (isCurrent ? palette::raised().interpolatedWith (palette::selection(), 0.15f) : palette::header());
+    g.setColour (palette::canvas());
+    g.fillRect (getLocalBounds().removeFromBottom (2));
+    g.setColour (palette::border());
+    g.fillRect (getLocalBounds().removeFromRight (1));
 
-    if (isCurrent || routing::isReturn (*track))
+    // In place of the inputs, which it does not have.
+    if (routing::isReturn (*track))
     {
-        g.setColour (isCurrent ? palette::accent : palette::bus);
-        g.fillRect (0, 0, 3, getHeight());
+        g.setColour (palette::bus());
+        auto row = audioInput.getBounds().withRight (midiArmButton.getRight()).withHeight (20);
+        icons::draw (g, icons::returnTrack(), row.removeFromLeft (20).toFloat(), 13.0f);
+        g.setColour (palette::secondaryText());
+        g.setFont (fonts::caption());
+        g.drawText ("Return, fed by sends", row.withTrimmedLeft (4), juce::Justification::centredLeft);
     }
+}
 
-    g.setColour (palette::outline);
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
-    g.fillRect (getWidth() - 1, 0, 1, getHeight());
+void TrackHeader::ColourStrip::paint (juce::Graphics& g)
+{
+    const auto colour = trackColours::get (*header.track);
+    g.setColour (isMouseOver() ? colour.brighter (0.4f) : colour);
+    g.fillRect (getLocalBounds().withWidth (isMouseOver() ? getWidth() : getWidth() - 3).withTrimmedBottom (2));
+}
+
+void TrackHeader::ColourStrip::mouseDown (const juce::MouseEvent&)
+{
+    header.commands.setCurrentTrack (*header.track);
+    showTrackColourMenu (header.commands, *header.track, *this);
 }
 
 void TrackHeader::resized()
 {
-    constexpr int gap = 2;
-    auto area = getLocalBounds().reduced (metrics::gap, 4);
+    auto area = getLocalBounds().withTrimmedBottom (2);
+    colourStrip.setBounds (area.removeFromLeft (9).withBottom (getHeight()));
+    area.reduce (5, 4);
 
     auto top = area.removeFromTop (20);
-    removeButton.setBounds (top.removeFromRight (20));
-    name.setBounds (top);
-    area.removeFromTop (gap);
+    removeButton.setBounds (top.removeFromRight (18).withSizeKeepingCentre (18, 18));
+    top.removeFromRight (1);
+    automationButton.setBounds (top.removeFromRight (22).withSizeKeepingCentre (22, 20));
+    top.removeFromRight (3);
 
-    auto buttons = area.removeFromTop (20);
-
-    for (auto* button : { &muteButton, &soloButton, &automationButton })
+    if (! isStripShown)
     {
-        button->setBounds (buttons.removeFromLeft (28));
-        buttons.removeFromLeft (4);
+        soloButton.setBounds (top.removeFromRight (22).reduced (0, 1));
+        top.removeFromRight (2);
+        muteButton.setBounds (top.removeFromRight (22).reduced (0, 1));
+        top.removeFromRight (4);
     }
 
-    pluginsButton.setBounds (buttons.removeFromLeft (52));
-    area.removeFromTop (gap);
+    name.setBounds (top.withTrimmedLeft (3));
+    area.removeFromTop (4);
 
     auto inputs = area.removeFromTop (AudioInputControl::kHeight);
-    midiArmButton.setBounds (inputs.removeFromRight (46));
+    midiArmButton.setBounds (inputs.removeFromRight (42).withHeight (20));
     inputs.removeFromRight (4);
     audioInput.setBounds (inputs);
-    area.removeFromTop (gap);
+    area.removeFromTop (2);
 
-    gainText.setBounds (area.removeFromRight (56));
-    gain.setBounds (area.removeFromTop (18));
+    auto bottom = area.removeFromTop (16);
+
+    if (! isStripShown)
+    {
+        pluginsButton.setBounds (bottom.removeFromLeft (40));
+        bottom.removeFromLeft (4);
+    }
+
+    bottom.removeFromRight (2);
+    gainText.setBounds (bottom.removeFromRight (62));
+    gain.setBounds (bottom);
 }
 
-void TrackHeader::mouseDown (const juce::MouseEvent&)
+void TrackHeader::mouseDown (const juce::MouseEvent& e)
 {
     commands.setCurrentTrack (*track);
+
+    if (e.mods.isPopupMenu())
+        showTrackColourMenu (commands, *track, colourStrip);
 }

@@ -38,6 +38,7 @@ juce_add_gui_app(DAW
 
 set(DAW_SOURCES
     src/main.cpp
+    src/ActionsPanel.cpp
     src/AudioDeviceSettings.cpp
     src/AudioInputControl.cpp
     src/AudioInputs.cpp
@@ -47,10 +48,12 @@ set(DAW_SOURCES
     src/ChangeTracker.cpp
     src/ChannelStrip.cpp
     src/ClipComponent.cpp
+    src/ColourEditor.cpp
     src/DarkLookAndFeel.cpp
     src/DevicePanel.cpp
     src/EditCommands.cpp
     src/EditWatcher.cpp
+    src/GlobalRows.cpp
     src/HostBehaviour.cpp
     src/Icons.cpp
     src/KeyboardPanel.cpp
@@ -65,29 +68,43 @@ set(DAW_SOURCES
     src/PianoRoll.cpp
     src/ParameterSlider.cpp
     src/PlaybackSession.cpp
+    src/PluginAdding.cpp
+    src/PluginBrowser.cpp
+    src/PluginCatalogue.cpp
     src/PluginChain.cpp
     src/PluginPanel.cpp
     src/PluginScanner.cpp
     src/PluginWindow.cpp
     src/Preferences.cpp
-    src/PreferencesPanel.cpp
     src/ProjectCommands.cpp
     src/ProjectFile.cpp
     src/Recorder.cpp
     src/Routing.cpp
     src/SendList.cpp
+    src/SettingsPage.cpp
+    src/SettingsPages.cpp
+    src/SettingsPanel.cpp
     src/TestTone.cpp
+    src/Theme.cpp
+    src/ThemeManager.cpp
+    src/TimeGrid.cpp
     src/TimeRuler.cpp
     src/TimelineView.cpp
+    src/TopBar.cpp
     src/TrackArea.cpp
+    src/TrackColourMenu.cpp
+    src/TrackColours.cpp
     src/TrackHeader.cpp
     src/TrackInputs.cpp
-    src/TransportBar.cpp)
+    src/TrackStrip.cpp
+    src/TransportBar.cpp
+    src/Widgets.cpp)
 
 # The tests are part of the debug app, so that JUCE and Tracktion, which take minutes
 # to compile, do not have to be built a second time for a test program.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     list(APPEND DAW_SOURCES
+        tests/AppearanceTests.cpp
         tests/AudioRecordingTests.cpp
         tests/AutomationTests.cpp
         tests/EditCommandsTests.cpp

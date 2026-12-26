@@ -1,6 +1,8 @@
 #include "AutomationLane.h"
 
-#include "DarkLookAndFeel.h"
+#include "TimeGrid.h"
+#include "TrackColours.h"
+#include "Widgets.h"
 
 #include <algorithm>
 #include <cmath>
@@ -106,9 +108,16 @@ int AutomationLane::findPointAt (juce::Point<float> position) const
 //==============================================================================
 void AutomationLane::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::background.brighter (0.03f));
-    g.setColour (palette::outline.withAlpha (0.6f));
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
+    g.fillAll (palette::lane().interpolatedWith (palette::canvas(), 0.45f));
+
+    for (const auto& gridLine : timeGrid::getLines (scale, commands.getEdit().tempoSequence, timeGrid::getUnit(), g.getClipBounds().getHorizontalRange()))
+    {
+        g.setColour (palette::border().withAlpha (gridLine.isMajor ? 0.45f : 0.2f));
+        g.fillRect (gridLine.x, 0, 1, getHeight());
+    }
+
+    g.setColour (palette::canvas());
+    g.fillRect (0, getHeight() - 2, getWidth(), 2);
 
     const auto points = getShownPoints();
     const auto width = (float) getWidth();
@@ -118,7 +127,7 @@ void AutomationLane::paint (juce::Graphics& g)
     {
         const auto y = valueToY (parameter->getCurrentValue());
         const float dashes[] = { 4.0f, 4.0f };
-        g.setColour (palette::mutedText.withAlpha (0.6f));
+        g.setColour (palette::mutedText().withAlpha (0.8f));
         g.drawDashedLine ({ 0.0f, y, width, y }, dashes, 2);
         return;
     }
@@ -155,7 +164,7 @@ void AutomationLane::paint (juce::Graphics& g)
     const auto last = toScreen (points.back());
     line.lineTo (juce::jmax (width, last.x), last.y);
 
-    const auto colour = isEnabled ? palette::accent : palette::mutedText;
+    const auto colour = isEnabled ? trackColours::get (*track) : palette::mutedText();
 
     if (isEnabled)
     {
@@ -163,7 +172,7 @@ void AutomationLane::paint (juce::Graphics& g)
         area.lineTo (juce::jmax (width, last.x), (float) getHeight());
         area.lineTo (juce::jmin (0.0f, first.x), (float) getHeight());
         area.closeSubPath();
-        g.setColour (colour.withAlpha (0.12f));
+        g.setColour (colour.withAlpha (0.16f));
         g.fillPath (area);
     }
 
@@ -180,7 +189,7 @@ void AutomationLane::paint (juce::Graphics& g)
             continue;
 
         const auto dot = juce::Rectangle<float> (kPointRadius * 2.0f, kPointRadius * 2.0f).withCentre (centre);
-        g.setColour (i == active ? palette::text : palette::background);
+        g.setColour (i == active ? palette::text() : palette::canvas());
         g.fillEllipse (dot);
         g.setColour (colour);
         g.drawEllipse (dot, 1.5f);
@@ -192,7 +201,7 @@ void AutomationLane::paint (juce::Graphics& g)
         const auto centre = toScreen (point);
         auto label = juce::Rectangle<int> (110, 16).withPosition (juce::roundToInt (centre.x) + 8, juce::roundToInt (centre.y) - 18);
 
-        g.setColour (palette::text);
+        g.setColour (palette::text());
         g.setFont (fonts::caption());
         g.drawText (describeValue (*parameter, point.value), label.constrainedWithin (getLocalBounds()),
                     juce::Justification::centredLeft);
@@ -306,13 +315,12 @@ AutomationLaneHeader::AutomationLaneHeader (EditCommands& c, te::AudioTrack& t, 
 {
     for (auto* label : { &name, &value })
     {
-        label->setFont (fonts::caption());
-        label->setBorderSize ({});
+        widgets::style (*label, fonts::caption(), Token::text);
         label->setInterceptsMouseClicks (false, false);
         addAndMakeVisible (label);
     }
 
-    value.setColour (juce::Label::textColourId, palette::mutedText);
+    widgets::style (value, fonts::digits (12.0f), Token::secondaryText);
     value.setJustificationType (juce::Justification::centredRight);
 
     enableButton.setTooltip ("Switch this automation on or off");
@@ -323,8 +331,7 @@ AutomationLaneHeader::AutomationLaneHeader (EditCommands& c, te::AudioTrack& t, 
 
     for (juce::Button* button : { (juce::Button*) &enableButton, (juce::Button*) &closeButton })
     {
-        button->setWantsKeyboardFocus (false);
-        button->setMouseClickGrabsKeyboardFocus (false);
+        widgets::keepFocusAway (*button);
         addAndMakeVisible (button);
     }
 
@@ -354,21 +361,27 @@ void AutomationLaneHeader::refresh()
 
 void AutomationLaneHeader::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::panel.darker (0.15f));
-    g.setColour (palette::outline);
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
+    g.fillAll (palette::panel());
+    g.setColour (trackColours::get (*track).withMultipliedAlpha (0.55f));
+    g.fillRect (0, 0, 6, getHeight() - 2);
+    g.setColour (palette::canvas());
+    g.fillRect (0, getHeight() - 2, getWidth(), 2);
+    g.setColour (palette::border());
     g.fillRect (getWidth() - 1, 0, 1, getHeight());
+
+    g.setColour (palette::mutedText());
+    icons::draw (g, icons::automation(), juce::Rectangle<float> (14.0f, 7.0f, 16.0f, 20.0f), 13.0f);
 }
 
 void AutomationLaneHeader::resized()
 {
-    auto area = getLocalBounds().reduced (metrics::gap, 6).withTrimmedLeft (8);
+    auto area = getLocalBounds().withTrimmedBottom (2).withTrimmedLeft (14).withTrimmedRight (6).reduced (0, 6);
 
-    auto top = area.removeFromTop (20);
+    auto top = area.removeFromTop (20).withTrimmedLeft (22);
     closeButton.setBounds (top.removeFromRight (18).withSizeKeepingCentre (18, 18));
     name.setBounds (top);
 
-    auto bottom = area.removeFromBottom (20);
+    auto bottom = area.removeFromBottom (18);
     enableButton.setBounds (bottom.removeFromLeft (40));
-    value.setBounds (bottom);
+    value.setBounds (bottom.withTrimmedRight (2));
 }

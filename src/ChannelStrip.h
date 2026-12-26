@@ -12,6 +12,7 @@ class FaderSection final : public juce::Component
 public:
     FaderSection (EditCommands&, tracktion::VolumeAndPanPlugin*, std::function<tracktion::LevelMeasurer*()> findMeasurer);
 
+    void paint (juce::Graphics&) override;
     void resized() override;
 
 private:

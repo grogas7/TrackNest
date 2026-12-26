@@ -1,66 +1,33 @@
 #include "MainComponent.h"
 
-#include "DarkLookAndFeel.h"
+#include "CommandIDs.h"
 #include "MissingAudio.h"
-#include "NativeTitleBar.h"
-#include "PreferencesPanel.h"
+#include "SettingsPanel.h"
 
 namespace
 {
 
-constexpr int kMenuHeight = 24;
-constexpr int kTransportHeight = 52;
-
-enum CommandIDs
-{
-    newProject = 1,
-    openProject,
-    saveProject,
-    saveProjectAs,
-    findMissingAudio,
-    editPreferences,
-    quitApp,
-    importAudio,
-    insertTone,
-    undoEdit,
-    redoEdit,
-    cutClips,
-    copyClips,
-    pasteClips,
-    duplicateClips,
-    splitClips,
-    deleteClips,
-    addTrack,
-    addReturnTrack,
-    removeTrack,
-    togglePlay,
-    returnToStart,
-    zoomIn,
-    zoomOut,
-    toggleBrowser,
-    toggleInspector,
-    toggleMixer,
-    togglePianoRoll,
-    toggleKeyboard,
-    insertMidiClip,
-    toggleRecord
-};
+constexpr int kTabHeight = 30;
+constexpr double kAnimationMs = 140.0;
 
 } // namespace
 
-MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, const View& view)
+MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, ThemeManager& t, const View& view)
     : session (s),
       projects (p),
       preferences (prefs),
+      themes (t),
       commands (s.getCommands()),
       transportBar (commands, [this] { session.togglePlayback(); }, [this] { toggleRecording(); }),
       timeline (commands),
+      pluginBrowser (s, prefs),
       pluginPanel (s, commands),
       devicePanel (s.getAudioDevice()),
       mixer (commands),
       pianoRoll (commands),
       keyboard (commands),
-      panelSizes (view.sizes)
+      panelSizes (view.sizes),
+      isBrowserOnLeft (theme::getAppearance().browserOnLeft)
 {
     commandManager.registerAllCommandsForTarget (this);
 
@@ -68,50 +35,54 @@ MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preference
     commandManager.setFirstCommandTarget (this);
 
     setApplicationCommandManagerToWatch (&commandManager);
-    menuBar.setModel (this);
-    addAndMakeVisible (menuBar);
-
-    transportBar.onToggleLeftPanel = [this] { setPanelsShown ({ ! shown.left, shown.right, shown.bottom }); };
-    transportBar.onToggleRightPanel = [this] { setPanelsShown ({ shown.left, ! shown.right, shown.bottom }); };
-    transportBar.onToggleBottomPanel = [this] { setPanelsShown ({ shown.left, shown.right, ! shown.bottom }); };
+    topBar = std::make_unique<TopBar> (commandManager, static_cast<juce::MenuBarModel&> (*this), session, projects);
+    addAndMakeVisible (*topBar);
     addAndMakeVisible (transportBar);
 
-    browserPlaceholder.setText ("Browser\n\nComing in a later milestone.", juce::dontSendNotification);
-    browserPlaceholder.setFont (fonts::body());
-    browserPlaceholder.setColour (juce::Label::textColourId, palette::mutedText);
-    browserPlaceholder.setColour (juce::Label::backgroundColourId, palette::panel);
-    browserPlaceholder.setJustificationType (juce::Justification::topLeft);
-    browserPlaceholder.setBorderSize (juce::BorderSize<int> (metrics::padding));
-    addAndMakeVisible (browserPlaceholder);
+    actions = std::make_unique<ActionsPanel> (commandManager, session);
+    addAndMakeVisible (*actions);
 
     // Shows what was just recorded, and puts notes in the piano roll.
     session.getRecorder().onClipRecorded = [this] (auto& clip) { commands.getSelection().selectOnly (clip); };
 
     session.getRecorder().onWarning = [] (const auto& message) { showError (message); };
 
-    timeline.onShowPlugins = [this] { showPlugins(); };
+    timeline.onShowPlugins = [this] { showBrowserTab (pluginsTab); };
+    timeline.onAddPlugin = [this] { showBrowserTab (pluginBrowserTab); };
     timeline.onEditNotes = [this] { showBottomTab (pianoRollTab); };
     timeline.onImportError = [] (const auto& message) { showError (message); };
+    timeline.onRulerUnitChange = [this] (bool showBars)
+    {
+        auto appearance = themes.get();
+        appearance.rulerShowsBars = showBars;
+        themes.set (appearance);
+    };
     addAndMakeVisible (timeline);
 
-    inspector.setOutline (0);
-    inspector.addTab ("Plugins", palette::panel, &pluginPanel, false);
-    inspector.addTab ("Audio device", palette::panel, &devicePanel, false);
-    addAndMakeVisible (inspector);
+    const auto none = juce::Colours::transparentBlack;
+    browser.addTab ("Browser", none, &pluginBrowser, false);
+    browser.addTab ("Plugins", none, &pluginPanel, false);
+    browser.addTab ("Audio device", none, &devicePanel, false);
 
-    mixer.onShowPlugins = [this] { showPlugins(); };
-    bottomPanel.setOutline (0);
-    bottomPanel.addTab ("Mixer", palette::panel, &mixer, false);
-    bottomPanel.addTab ("Piano roll", palette::panel, &pianoRoll, false);
-    bottomPanel.addTab ("Keyboard", palette::panel, &keyboard, false);
-    addAndMakeVisible (bottomPanel);
+    mixer.onShowPlugins = [this] { showBrowserTab (pluginsTab); };
+    bottomPanel.addTab ("Mixer", none, &mixer, false);
+    bottomPanel.addTab ("Piano roll", none, &pianoRoll, false);
+    bottomPanel.addTab ("Keyboard", none, &keyboard, false);
+
+    for (auto* tabs : { &browser, &bottomPanel })
+    {
+        tabs->setOutline (0);
+        tabs->setTabBarDepth (kTabHeight);
+        addAndMakeVisible (tabs);
+    }
 
     for (auto* divider : { &leftDivider, &rightDivider, &bottomDivider })
         addAndMakeVisible (divider);
 
-    inspector.setCurrentTabIndex (view.inspectorTab);
+    browser.setCurrentTabIndex (view.browserTab);
     bottomPanel.setCurrentTabIndex (view.bottomTab);
-    setPanelsShown (view.panels);
+    bottomPanel.onChange = [this] { commandManager.commandStatusChanged(); };
+    setPanelsShown (view.panels, false);
 
     // Opaque and filled below, so nothing behind the window can ever show through.
     setOpaque (true);
@@ -120,22 +91,32 @@ MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preference
 
 MainComponent::~MainComponent()
 {
+    settingsWindow.deleteAndZero();
     session.getRecorder().onClipRecorded = nullptr;
     session.getRecorder().onWarning = nullptr;
-    menuBar.setModel (nullptr);
 }
 
 //==============================================================================
 void MainComponent::paint (juce::Graphics& g)
 {
-    g.fillAll (palette::background);
+    g.fillAll (palette::canvas());
+}
+
+void MainComponent::lookAndFeelChanged()
+{
+    if (const auto isOnLeft = theme::getAppearance().browserOnLeft; isOnLeft != isBrowserOnLeft)
+    {
+        storePanelSizes();
+        isBrowserOnLeft = isOnLeft;
+        updatePanels();
+    }
 }
 
 void MainComponent::resized()
 {
     auto area = getLocalBounds();
-    menuBar.setBounds (area.removeFromTop (kMenuHeight));
-    transportBar.setBounds (area.removeFromTop (kTransportHeight));
+    topBar->setBounds (area.removeFromTop (metrics::topBarHeight));
+    transportBar.setBounds (area.removeFromBottom (metrics::transportHeight));
 
     // The timeline takes whatever the panels and dividers do not ask for. Without this
     // the managers would shrink the panels to make room for it.
@@ -150,67 +131,114 @@ void MainComponent::resized()
         layout.setItemLayout (item, smallestSize, -1.0, juce::jmax (smallestSize, total - others));
     };
 
-    juce::Component* parts[] = { &browserPlaceholder, &leftDivider, &timeline, &rightDivider, &inspector };
+    juce::Component* parts[] = { actions.get(), &leftDivider, &timeline, &rightDivider, &browser };
+
+    if (isBrowserOnLeft)
+        std::swap (parts[0], parts[4]);
+
     giveTheRestTo (columns, 2, 420, juce::numElementsInArray (parts), area.getWidth());
     columns.layOutComponents (parts, juce::numElementsInArray (parts),
                               area.getX(), area.getY(), area.getWidth(), area.getHeight(), false, true);
 
-    // The inspector needs its full height, so the bottom panel only goes under the rest.
-    if (shown.right)
-        area.setRight (rightDivider.getX());
+    // The browser needs its full height, so the bottom panel only goes under the rest.
+    if (browser.isVisible())
+        area = isBrowserOnLeft ? area.withLeft (leftDivider.getRight()) : area.withRight (rightDivider.getX());
 
     juce::Component* sections[] = { nullptr, &bottomDivider, &bottomPanel };
     giveTheRestTo (rows, 0, 200, juce::numElementsInArray (sections), area.getHeight());
     rows.layOutComponents (sections, juce::numElementsInArray (sections),
                            area.getX(), area.getY(), area.getWidth(), area.getHeight(), true, true);
 
-    for (auto* part : { (juce::Component*) &browserPlaceholder, (juce::Component*) &leftDivider, (juce::Component*) &timeline })
+    for (auto* part : { (juce::Component*) actions.get(), (juce::Component*) (isBrowserOnLeft ? &rightDivider : &leftDivider), (juce::Component*) &timeline })
         part->setSize (part->getWidth(), rows.getItemCurrentAbsoluteSize (0));
 }
 
-void MainComponent::setPanelsShown (ShownPanels panels)
+//==============================================================================
+bool MainComponent::isPanelShown (Panel panel) const
+{
+    return panel == actionsPanel ? shown.actions : panel == browserPanel ? shown.browser : shown.bottom;
+}
+
+void MainComponent::setPanelsShown (ShownPanels panels, bool shouldAnimate)
 {
     // Keep the sizes the user gave them.
     storePanelSizes();
+    shown = panels;
 
-    const auto setItem = [] (juce::StretchableLayoutManager& layout, int index, bool isShown,
-                             double smallest, double largest, double preferred)
+    if (shouldAnimate && theme::getAppearance().animatePanels && isShowing())
     {
-        layout.setItemLayout (index, isShown ? smallest : 0, isShown ? largest : 0, isShown ? preferred : 0);
+        lastFrameTime = juce::Time::getMillisecondCounter();
+        startTimerHz (60);
+    }
+    else
+    {
+        for (const auto panel : { actionsPanel, browserPanel, bottomPanelIndex })
+            openness[panel] = isPanelShown (panel) ? 1.0 : 0.0;
+    }
+
+    updatePanels();
+    commandManager.commandStatusChanged();
+}
+
+void MainComponent::timerCallback()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    const auto step = (now - std::exchange (lastFrameTime, now)) / kAnimationMs;
+    auto isDone = true;
+
+    for (const auto panel : { actionsPanel, browserPanel, bottomPanelIndex })
+    {
+        const auto target = isPanelShown (panel) ? 1.0 : 0.0;
+        openness[panel] = openness[panel] < target ? juce::jmin (target, openness[panel] + step) : juce::jmax (target, openness[panel] - step);
+        isDone = isDone && juce::approximatelyEqual (openness[panel], target);
+    }
+
+    if (isDone)
+        stopTimer();
+
+    updatePanels();
+}
+
+void MainComponent::updatePanels()
+{
+    const auto place = [this] (juce::StretchableLayoutManager& layout, Panel panel, int item, int dividerItem, double smallest, double largest)
+    {
+        const auto open = openness[panel];
+
+        // Slows down as it arrives.
+        const auto size = panelSizes[panel] * (1.0 - (1.0 - open) * (1.0 - open));
+        const auto isSettled = open >= 1.0;
+        const auto divider = open > 0.0 ? (double) metrics::splitterWidth : 0.0;
+
+        layout.setItemLayout (item, isSettled ? smallest : size, isSettled ? largest : size, size);
+        layout.setItemLayout (dividerItem, divider, divider, divider);
     };
 
-    constexpr auto divider = (double) metrics::splitterWidth;
+    place (columns, actionsPanel, isBrowserOnLeft ? 4 : 0, isBrowserOnLeft ? 3 : 1, 170, 400);
+    place (columns, browserPanel, isBrowserOnLeft ? 0 : 4, isBrowserOnLeft ? 1 : 3, 290, 620);
+    place (rows, bottomPanelIndex, 2, 1, 290, 700);
 
-    setItem (columns, 0, panels.left, 120, 400, panelSizes[0]);
-    setItem (columns, 1, panels.left, divider, divider, divider);
-    setItem (columns, 3, panels.right, divider, divider, divider);
-    setItem (columns, 4, panels.right, 260, 600, panelSizes[1]);
-    setItem (rows, 1, panels.bottom, divider, divider, divider);
-    setItem (rows, 2, panels.bottom, 280, 700, panelSizes[2]);
-
-    shown = panels;
-    browserPlaceholder.setVisible (panels.left);
-    leftDivider.setVisible (panels.left);
-    inspector.setVisible (panels.right);
-    rightDivider.setVisible (panels.right);
-    bottomPanel.setVisible (panels.bottom);
-    bottomDivider.setVisible (panels.bottom);
-
-    transportBar.setPanelsShown (panels.left, panels.right, panels.bottom);
+    actions->setVisible (openness[actionsPanel] > 0.0);
+    browser.setVisible (openness[browserPanel] > 0.0);
+    bottomPanel.setVisible (openness[bottomPanelIndex] > 0.0);
+    leftDivider.setVisible (openness[isBrowserOnLeft ? browserPanel : actionsPanel] > 0.0);
+    rightDivider.setVisible (openness[isBrowserOnLeft ? actionsPanel : browserPanel] > 0.0);
+    bottomDivider.setVisible (openness[bottomPanelIndex] > 0.0);
     resized();
 }
 
 void MainComponent::storePanelSizes()
 {
-    const auto store = [] (const juce::StretchableLayoutManager& layout, int index, bool isShown, double& size)
+    // One that is still moving has a size of its own only for a moment.
+    const auto store = [this] (const juce::StretchableLayoutManager& layout, Panel panel, int item)
     {
-        if (const auto current = layout.getItemCurrentAbsoluteSize (index); isShown && current > 0)
-            size = current;
+        if (const auto size = layout.getItemCurrentAbsoluteSize (item); isPanelShown (panel) && openness[panel] >= 1.0 && size > 0)
+            panelSizes[panel] = size;
     };
 
-    store (columns, 0, shown.left, panelSizes[0]);
-    store (columns, 4, shown.right, panelSizes[1]);
-    store (rows, 2, shown.bottom, panelSizes[2]);
+    store (columns, actionsPanel, isBrowserOnLeft ? 4 : 0);
+    store (columns, browserPanel, isBrowserOnLeft ? 0 : 4);
+    store (rows, bottomPanelIndex, 2);
 }
 
 MainComponent::View MainComponent::getView() const
@@ -220,19 +248,21 @@ MainComponent::View MainComponent::getView() const
     view.sizes = panelSizes;
 
     // Hidden panels keep the size they had, and the shown ones may have been dragged since.
-    if (shown.left)     view.sizes[0] = browserPlaceholder.getWidth();
-    if (shown.right)    view.sizes[1] = inspector.getWidth();
-    if (shown.bottom)   view.sizes[2] = bottomPanel.getHeight();
+    if (openness[actionsPanel] >= 1.0)      view.sizes[actionsPanel] = actions->getWidth();
+    if (openness[browserPanel] >= 1.0)      view.sizes[browserPanel] = browser.getWidth();
+    if (openness[bottomPanelIndex] >= 1.0)  view.sizes[bottomPanelIndex] = bottomPanel.getHeight();
 
-    view.inspectorTab = inspector.getCurrentTabIndex();
+    view.browserTab = browser.getCurrentTabIndex();
     view.bottomTab = bottomPanel.getCurrentTabIndex();
     return view;
 }
 
-void MainComponent::showPlugins()
+void MainComponent::showBrowserTab (BrowserTab tab)
 {
-    setPanelsShown ({ shown.left, true, shown.bottom });
-    inspector.setCurrentTabIndex (0);
+    browser.setCurrentTabIndex (tab);
+
+    if (! shown.browser)
+        setPanelsShown ({ shown.actions, true, shown.bottom }, true);
 }
 
 bool MainComponent::isBottomTabShown (BottomTab tab) const
@@ -242,16 +272,16 @@ bool MainComponent::isBottomTabShown (BottomTab tab) const
 
 void MainComponent::showBottomTab (BottomTab tab)
 {
-    if (! shown.bottom)
-        setPanelsShown ({ shown.left, shown.right, true });
-
     bottomPanel.setCurrentTabIndex (tab);
+
+    if (! shown.bottom)
+        setPanelsShown ({ shown.actions, shown.browser, true }, true);
 }
 
 void MainComponent::toggleBottomTab (BottomTab tab)
 {
     if (isBottomTabShown (tab))
-        setPanelsShown ({ shown.left, shown.right, false });
+        setPanelsShown ({ shown.actions, shown.browser, false }, true);
     else
         showBottomTab (tab);
 }
@@ -265,15 +295,18 @@ void MainComponent::toggleRecording()
 //==============================================================================
 void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
 {
-    ids.addArray ({ newProject, openProject, saveProject, saveProjectAs, findMissingAudio, editPreferences, quitApp,
+    using namespace commandIDs;
+
+    ids.addArray ({ newProject, openProject, saveProject, saveProjectAs, findMissingAudio, editSettings, quitApp,
                     importAudio, insertTone, undoEdit, redoEdit, cutClips, copyClips, pasteClips,
                     duplicateClips, splitClips, deleteClips, addTrack, addReturnTrack, removeTrack, togglePlay,
-                    returnToStart, zoomIn, zoomOut, toggleBrowser, toggleInspector, toggleMixer, togglePianoRoll, toggleKeyboard,
+                    returnToStart, zoomIn, zoomOut, toggleActions, toggleBrowser, toggleMixer, togglePianoRoll, toggleKeyboard,
                     insertMidiClip, toggleRecord });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
 {
+    using namespace commandIDs;
     using juce::KeyPress;
     using juce::ModifierKeys;
 
@@ -294,7 +327,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case saveProject:       describe ("Save", "File", true);                                info.addDefaultKeypress ('s', ctrl); break;
         case saveProjectAs:     describe ("Save as...", "File", true);                          info.addDefaultKeypress ('s', ctrlShift); break;
         case findMissingAudio:  describe ("Find missing audio...", "File", ! missingAudio::find (commands.getEdit()).isEmpty()); break;
-        case editPreferences:   describe ("Preferences...", "File", true);                      info.addDefaultKeypress (',', ctrl); break;
+        case editSettings:   describe ("Settings...", "File", true);                      info.addDefaultKeypress (',', ctrl); break;
         case quitApp:           describe ("Quit", "File", true);                                info.addDefaultKeypress ('q', ctrl); break;
         case importAudio:       describe ("Import audio...", "File", true);                     info.addDefaultKeypress ('i', ctrl); break;
         case insertTone:        describe ("Insert test tone", "File", true);                    break;
@@ -320,8 +353,10 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case zoomIn:            describe ("Zoom in", "View", true);                             info.addDefaultKeypress ('=', ctrl);
                                                                                                 info.addDefaultKeypress ('+', ctrl); break;
         case zoomOut:           describe ("Zoom out", "View", true);                            info.addDefaultKeypress ('-', ctrl); break;
-        case toggleBrowser:     describe ("Browser panel", "View", true);                       info.setTicked (shown.left); break;
-        case toggleInspector:   describe ("Inspector panel", "View", true);                     info.setTicked (shown.right); break;
+        case toggleActions:     describe ("Actions panel", "View", true);                       info.setTicked (shown.actions);
+                                                                                                info.addDefaultKeypress (KeyPress::F6Key, 0); break;
+        case toggleBrowser:     describe ("Browser panel", "View", true);                       info.setTicked (shown.browser);
+                                                                                                info.addDefaultKeypress (KeyPress::F7Key, 0); break;
         case togglePianoRoll:   describe ("Piano roll", "View", true);                          info.setTicked (isBottomTabShown (pianoRollTab));
                                                                                                 info.addDefaultKeypress (KeyPress::F4Key, 0); break;
         case toggleKeyboard:    describe ("On-screen keyboard", "View", true);                  info.setTicked (isBottomTabShown (keyboardTab));
@@ -337,6 +372,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
 
 bool MainComponent::perform (const InvocationInfo& info)
 {
+    using namespace commandIDs;
+
     switch (info.commandID)
     {
         case newProject:        projects.createNew(); break;
@@ -344,7 +381,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case saveProject:       projects.save(); break;
         case saveProjectAs:     projects.saveAs(); break;
         case findMissingAudio:  projects.locateMissingAudio(); break;
-        case editPreferences:   showPreferences(); break;
+        case editSettings:   showSettings(); break;
         case quitApp:           juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
         case importAudio:       chooseFilesToImport(); break;
         case insertTone:        insertTestTone(); break;
@@ -362,8 +399,8 @@ bool MainComponent::perform (const InvocationInfo& info)
         case returnToStart:     session.getEdit().getTransport().setPosition ({}); break;
         case zoomIn:            timeline.zoom (1.5); break;
         case zoomOut:           timeline.zoom (1.0 / 1.5); break;
-        case toggleBrowser:     setPanelsShown ({ ! shown.left, shown.right, shown.bottom }); break;
-        case toggleInspector:   setPanelsShown ({ shown.left, ! shown.right, shown.bottom }); break;
+        case toggleActions:     setPanelsShown ({ ! shown.actions, shown.browser, shown.bottom }, true); break;
+        case toggleBrowser:     setPanelsShown ({ shown.actions, ! shown.browser, shown.bottom }, true); break;
         case toggleMixer:       toggleBottomTab (mixerTab); break;
         case togglePianoRoll:   toggleBottomTab (pianoRollTab); break;
         case toggleKeyboard:    toggleBottomTab (keyboardTab); break;
@@ -390,6 +427,7 @@ bool MainComponent::perform (const InvocationInfo& info)
 
 juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
 {
+    using namespace commandIDs;
     juce::PopupMenu menu;
 
     // An ID of 0 is a separator.
@@ -412,14 +450,20 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         case 0:
             addItems ({ newProject, openProject });
             menu.addSubMenu ("Open recent", createRecentProjectsMenu());
-            addItems ({ 0, saveProject, saveProjectAs, 0, importAudio, insertTone, findMissingAudio, 0, editPreferences, 0, quitApp });
+            addItems ({ 0, saveProject, saveProjectAs, 0, importAudio, insertTone, findMissingAudio, 0, editSettings, 0, quitApp });
             break;
 
         case 1:     addItems ({ undoEdit, redoEdit, 0, cutClips, copyClips, pasteClips, duplicateClips, 0, splitClips, deleteClips }); break;
         case 2:     addItems ({ addTrack, addReturnTrack, removeTrack, 0, insertMidiClip, toggleRecord }); break;
-        case 3:     addItems ({ zoomIn, zoomOut, 0, toggleBrowser, toggleInspector, 0, toggleMixer, togglePianoRoll, toggleKeyboard }); break;
+        case 3:     addItems ({ zoomIn, zoomOut, 0, toggleActions, toggleBrowser, 0, toggleMixer, togglePianoRoll, toggleKeyboard }); break;
         default:    break;
     }
+
+    // JUCE would write them as "ctrl + Z", and a single letter as "shortcut: 'S'".
+    for (juce::PopupMenu::MenuItemIterator item (menu); item.next();)
+        if (auto& entry = item.getItem(); entry.commandManager != nullptr)
+            if (const auto keys = commandManager.getKeyMappings()->getKeyPressesAssignedToCommand (entry.itemID); ! keys.isEmpty())
+                entry.shortcutKeyDescription = widgets::describe (keys[0]);
 
     return menu;
 }
@@ -442,17 +486,30 @@ juce::PopupMenu MainComponent::createRecentProjectsMenu()
     return menu;
 }
 
-void MainComponent::showPreferences()
+std::vector<Shortcut> MainComponent::getShortcutList()
 {
-    juce::DialogWindow::LaunchOptions options;
-    options.dialogTitle = "Preferences";
-    options.dialogBackgroundColour = palette::panel;
-    options.content.setOwned (new PreferencesPanel (preferences, session.getPluginScanner()));
-    options.componentToCentreAround = this;
-    options.resizable = false;
+    std::vector<Shortcut> shortcuts;
 
-    if (auto* peer = options.launchAsync()->getPeer())
-        useDarkTitleBar (peer->getNativeHandle());
+    for (const auto& category : commandManager.getCommandCategories())
+    {
+        for (const auto id : commandManager.getCommandsInCategory (category))
+        {
+            juce::StringArray keys;
+
+            for (const auto& key : commandManager.getKeyMappings()->getKeyPressesAssignedToCommand (id))
+                keys.add (widgets::describe (key));
+
+            if (! keys.isEmpty())
+                shortcuts.push_back ({ category, commandManager.getNameOfCommand (id), keys.joinIntoString ("  or  ") });
+        }
+    }
+
+    return shortcuts;
+}
+
+void MainComponent::showSettings()
+{
+    settingsWindow = widgets::showDialog ("Settings", std::make_unique<SettingsPanel> (themes, preferences, session, getShortcutList()), this, true);
 }
 
 //==============================================================================

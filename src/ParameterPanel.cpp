@@ -1,9 +1,10 @@
 #include "ParameterPanel.h"
 
 #include "Automation.h"
-#include "DarkLookAndFeel.h"
+#include "Icons.h"
 #include "ParameterSlider.h"
 #include "PluginChain.h"
+#include "Widgets.h"
 
 namespace te = tracktion;
 
@@ -17,25 +18,18 @@ public:
     explicit Row (EditCommands& commands)
         : slider (commands)
     {
-        name.setColour (juce::Label::textColourId, palette::text);
-        value.setColour (juce::Label::textColourId, palette::mutedText);
+        widgets::style (name, fonts::caption(), Token::text);
+        widgets::style (value, fonts::digits (12.0f), Token::secondaryText);
         value.setJustificationType (juce::Justification::centredRight);
-
-        for (auto* label : { &name, &value })
-        {
-            label->setFont (fonts::caption());
-            label->setBorderSize ({});
-            addAndMakeVisible (label);
-        }
+        addAndMakeVisible (name);
+        addAndMakeVisible (value);
 
         slider.setSliderStyle (juce::Slider::LinearHorizontal);
         slider.onDisplayChange = [this] { value.setText (slider.getValueText(), juce::dontSendNotification); };
         addAndMakeVisible (slider);
 
         automationButton.setTooltip ("Show or hide its automation lane");
-        automationButton.setTitle ("Automation");
-        automationButton.setWantsKeyboardFocus (false);
-        automationButton.setMouseClickGrabsKeyboardFocus (false);
+        automationButton.setIconToken (Token::mutedText);
         automationButton.onClick = [this]
         {
             if (auto* parameter = slider.getParameter())
@@ -64,7 +58,7 @@ public:
 private:
     juce::Label name, value;
     ParameterSlider slider;
-    juce::TextButton automationButton { "A" };
+    IconButton automationButton { "Automation", icons::automation(), IconButton::Style::flat };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Row)
 };
@@ -73,13 +67,13 @@ private:
 ParameterPanel::ParameterPanel (EditCommands& c)
     : commands (c)
 {
-    title.setFont (fonts::caption());
-    title.setColour (juce::Label::textColourId, palette::mutedText);
+    widgets::style (title, fonts::caption(), Token::secondaryText);
     addAndMakeVisible (title);
 
     list.setModel (this);
-    list.setRowHeight (28);
-    list.setColour (juce::ListBox::backgroundColourId, palette::background);
+    list.setRowHeight (26);
+    list.setWantsKeyboardFocus (false);
+    list.setMouseClickGrabsKeyboardFocus (false);
     list.setTitle ("Parameters");
     addAndMakeVisible (list);
 
@@ -110,7 +104,7 @@ void ParameterPanel::setPlugin (te::Plugin* plugin)
 void ParameterPanel::resized()
 {
     auto area = getLocalBounds();
-    title.setBounds (area.removeFromTop (30).withTrimmedLeft (6));
+    title.setBounds (area.removeFromTop (26).withTrimmedLeft (metrics::padding));
     list.setBounds (area);
 }
 

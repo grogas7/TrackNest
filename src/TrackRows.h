@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Automation.h"
-#include "DarkLookAndFeel.h"
+#include "Theme.h"
 
 #include <vector>
 

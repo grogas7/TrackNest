@@ -197,6 +197,33 @@ Done when:
 
 
 
+## M6.5 — UI Polish
+
+Status: built and tested on Windows (2026-12-27), waiting to be checked by eye. macOS is not
+verified.
+
+Goal: A cohesive, modern dark interface whose colours can be changed.
+
+Tasks:
+
+- Colours by purpose, five schemes, and a colour editor with live preview.
+
+- Original vector icons, drawn in code.
+
+- New layout: top bar, actions panel, track strips, browser and bottom transport.
+
+- Mixer, piano roll, keyboard, menus and messages in the same style.
+
+- Settings window: appearance, audio, plugins, shortcuts, files, general.
+
+Done when:
+
+- Colour changes apply at once and are kept.
+
+- Everything from M2 to M6 still works, and all unit tests pass.
+
+
+
 ## M7 — Performance, Stability, Packaging
 
 Goal: Signed, installable releases.
