@@ -3,8 +3,9 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Status: Milestone 0.** The app builds, links Tracktion Engine and opens a
-blank window. There is no audio yet. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: Milestone 1.** The app loops a generated 440 Hz test tone through
+Tracktion Engine on the default output device. The window is still blank. See
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Requirements
 
@@ -41,6 +42,15 @@ open build/debug/DAW_artefacts/Debug/DAW.app
 
 Use the `release` preset for an optimised build.
 
+Press **Space** to play or stop the tone. The device, sample rate, buffer size and
+latency are logged each time playback starts:
+
+- Windows: `%APPDATA%\DAW\DAW.log`
+- macOS: `~/Library/Logs/DAW/DAW.log`
+
+The app opens the default microphone as well as the output, because input latency
+is half of the round trip. Nothing is recorded or played back from it.
+
 ## Known issues
 
 - **macOS is not verified.** The project has only been built and run on Windows.
@@ -48,6 +58,11 @@ Use the `release` preset for an optimised build.
   JUCE 8.0.6 was replaced by commit `9d622faa` with JUCE 8.0.18, because 8.0.6
   lacks JUCE's security fixes for malformed audio files and bad plugin data, and
   v3.2.0 does not compile with 8.0.18.
+- **Latency is above the 10 ms target with default settings.** The Windows default
+  (WASAPI shared, 480 samples) reports 20 ms for the round trip. Choosing the
+  device type and buffer size comes in Milestone 2.
+- **Connecting or removing a MIDI device can stop playback.** Tracktion rebuilds
+  its playback graph when the MIDI device list changes.
 - **The license decision is pending.** See below.
 
 ## License

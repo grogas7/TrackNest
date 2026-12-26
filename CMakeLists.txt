@@ -31,10 +31,15 @@ include(cmake/Dependencies.cmake)
 juce_add_gui_app(DAW
     PRODUCT_NAME "DAW"
     COMPANY_NAME "DAW"
-    BUNDLE_ID "com.example.daw")
+    BUNDLE_ID "com.example.daw"
+    # macOS terminates an app that opens an input device without this.
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Audio input is used for recording and for measuring latency.")
 
 set(DAW_SOURCES
-    src/main.cpp)
+    src/main.cpp
+    src/PlaybackSession.cpp
+    src/TestTone.cpp)
 
 target_sources(DAW PRIVATE ${DAW_SOURCES})
 
