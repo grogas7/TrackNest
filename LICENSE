@@ -1,0 +1,18 @@
+TODO: LICENSE NOT YET CHOSEN
+
+This is a placeholder, not a license. Until it is replaced, no permission is
+granted to use, copy, modify or distribute this code.
+
+The project owner has to choose one of:
+
+  1. Open source: replace this file with the full GPLv3 text. Note that JUCE 8's
+     open-source option is the AGPLv3 (not the GPLv3), so check what that means
+     for the combined application.
+  2. Closed source: obtain commercial licenses for BOTH Tracktion Engine and
+     JUCE (they are separate companies and separate licenses), and keep this
+     repository private.
+
+Do not publish this repository or distribute binaries before deciding.
+
+  Tracktion Engine: https://www.tracktion.com/develop/tracktion-engine
+  JUCE:             https://juce.com/legal/juce-8-licence/

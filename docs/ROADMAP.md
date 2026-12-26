@@ -1,0 +1,180 @@
+# ROADMAP
+
+
+
+Milestones are ordered so that the riskiest pieces (audio output, plugin
+
+hosting) are validated early. Each milestone must end with a buildable,
+
+runnable app and a short manual test checklist.
+
+
+
+## M0 — Foundation & Licensing
+
+Goal: A repo that builds and links Tracktion Engine.
+
+Tasks:
+
+- Decide license path (GPLv3 public vs commercial private).
+
+- Add LICENSE, .gitignore, README, CLAUDE.md, docs/ROADMAP.md.
+
+- Set up CMake + JUCE + Tracktion Engine (CPM or FetchContent).
+
+- Verify build on Windows and macOS with a minimal JUCE app.
+
+Done when:
+
+- `cmake --build` succeeds on both platforms.
+
+- App opens a blank window.
+
+
+
+## M1 — Hello World Playback
+
+Goal: Play a bundled WAV through Tracktion with measurable latency.
+
+Tasks:
+
+- Create a `tracktion::Engine`.
+
+- Build an `Edit` programmatically with one audio clip.
+
+- Configure audio device via `DeviceManager`.
+
+- Implement play / stop / loop.
+
+- Log reported round-trip latency.
+
+Done when:
+
+- Audio plays from the app.
+
+- Latency is visible and below 10 ms on a supported device.
+
+
+
+## M2 — Minimal GUI Shell
+
+Goal: A usable window that controls the Edit.
+
+Tasks:
+
+- Transport bar (play/stop/loop/position).
+
+- Audio device settings panel (device, sample rate, buffer size).
+
+- Single track view showing the clip.
+
+- All GUI → Edit communication via ValueTree / Edit API, never directly
+
+  to the audio thread.
+
+Done when:
+
+- User can start/stop playback from the GUI.
+
+- Changing buffer size in settings takes effect and latency updates.
+
+
+
+## M3 — VST3 Plugin Hosting
+
+Goal: Load a VST3 and process audio through it in real time.
+
+Tasks:
+
+- Initialize Tracktion `PluginManager` and scan plugin folders.
+
+- Insert an `ExternalPlugin` (VST3) onto a track.
+
+- Open the plugin editor window from the app.
+
+- Expose plugin parameters and allow editing from GUI.
+
+Done when:
+
+- A known VST3 loads, processes audio, and its UI opens.
+
+- Latency stays within target with the plugin inserted.
+
+
+
+## M4 — Timeline & Editing UI
+
+Goal: A working arrangement view.
+
+Tasks:
+
+- Waveform rendering on the timeline.
+
+- Clip selection, drag, trim, split, copy/paste.
+
+- Undo/redo via `Edit::UndoManager`.
+
+- Import audio files via drag-and-drop or file dialog.
+
+Done when:
+
+- User can import, arrange, and play back multiple clips.
+
+
+
+## M5 — Mixer, Routing & Automation
+
+Goal: Full mix workflow.
+
+Tasks:
+
+- Channel strips: volume, pan, mute, solo, master.
+
+- Sends/returns via `AuxTrack` / `BusTrack`.
+
+- Automation curves for mixer and plugin parameters.
+
+- MIDI recording + piano roll (Tracktion MIDI support).
+
+Done when:
+
+- User can build a multi-track mix with automation and MIDI.
+
+
+
+## M6 — Project Persistence
+
+Goal: Save, reopen, and resume projects.
+
+Tasks:
+
+- Save/load `Edit` via Tracktion's native XML format.
+
+- Recent files, app preferences, keyboard shortcuts.
+
+Done when:
+
+- A project saved and reopened restores full state.
+
+
+
+## M7 — Performance, Stability, Packaging
+
+Goal: Signed, installable releases.
+
+Tasks:
+
+- Stress-test with heavy plugin chains; monitor CPU / dropouts.
+
+- Tune audio thread priority (MMCSS on Windows, SCHED_FIFO on Linux).
+
+- Verify plugin-crash resilience (out-of-process hosting if used).
+
+- Installers: Windows (MSI/Inno Setup), macOS (DMG, notarized).
+
+Done when:
+
+- Signed installers for Windows and macOS are produced.
+
+- A 10-minute stress session shows no dropouts or crashes.
+

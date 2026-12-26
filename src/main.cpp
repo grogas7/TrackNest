@@ -1,0 +1,58 @@
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <tracktion_engine/tracktion_engine.h>
+
+#include <memory>
+
+namespace
+{
+
+class MainWindow final : public juce::DocumentWindow
+{
+public:
+    explicit MainWindow (const juce::String& title)
+        : DocumentWindow (title, juce::Colours::darkgrey, DocumentWindow::allButtons)
+    {
+        setUsingNativeTitleBar (true);
+        setResizable (true, true);
+        centreWithSize (1280, 720);
+        setVisible (true);
+    }
+
+    void closeButtonPressed() override
+    {
+        juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    }
+
+private:
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
+};
+
+class DawApplication final : public juce::JUCEApplication
+{
+public:
+    const juce::String getApplicationName() override       { return JUCE_APPLICATION_NAME_STRING; }
+    const juce::String getApplicationVersion() override    { return JUCE_APPLICATION_VERSION_STRING; }
+    bool moreThanOneInstanceAllowed() override             { return false; }
+
+    void initialise (const juce::String&) override
+    {
+        // Calling into Tracktion proves it is linked, not merely on the include
+        // path. getVersion() is static, so no Engine or audio device is created.
+        // The string is stale upstream: it says v3.1.0 for newer versions too.
+        DBG (tracktion::engine::Engine::getVersion());
+
+        mainWindow = std::make_unique<MainWindow> (getApplicationName());
+    }
+
+    void shutdown() override
+    {
+        mainWindow.reset();
+    }
+
+private:
+    std::unique_ptr<MainWindow> mainWindow;
+};
+
+} // namespace
+
+START_JUCE_APPLICATION (DawApplication)
