@@ -1,0 +1,23 @@
+#include "DarkLookAndFeel.h"
+
+DarkLookAndFeel::DarkLookAndFeel()
+    : LookAndFeel_V4 (createColourScheme())
+{
+    // The scheme has no slot for "switched on" text, and white on the accent
+    // colour is too low in contrast.
+    setColour (juce::TextButton::buttonOnColourId, palette::accent);
+    setColour (juce::TextButton::textColourOnId, palette::onAccent);
+}
+
+juce::LookAndFeel_V4::ColourScheme DarkLookAndFeel::createColourScheme()
+{
+    return { palette::background,   // windowBackground
+             palette::control,      // widgetBackground
+             palette::panel,        // menuBackground
+             palette::outline,      // outline
+             palette::text,         // defaultText
+             palette::control,      // defaultFill
+             palette::onAccent,     // highlightedText
+             palette::accent,       // highlightedFill
+             palette::text };       // menuText
+}

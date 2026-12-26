@@ -1,8 +1,10 @@
+#include "DarkLookAndFeel.h"
+#include "MainComponent.h"
+#include "NativeTitleBar.h"
 #include "PlaybackSession.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include <functional>
 #include <memory>
 
 namespace
@@ -11,14 +13,21 @@ namespace
 class MainWindow final : public juce::DocumentWindow
 {
 public:
-    MainWindow (const juce::String& title, std::function<void()> onSpacebarPressed)
-        : DocumentWindow (title, juce::Colours::darkgrey, DocumentWindow::allButtons),
-          onSpacebar (std::move (onSpacebarPressed))
+    MainWindow (const juce::String& title, PlaybackSession& s)
+        : DocumentWindow (title, palette::background, DocumentWindow::allButtons),
+          session (s)
     {
         setUsingNativeTitleBar (true);
-        setResizable (true, true);
-        centreWithSize (1280, 720);
+        setContentOwned (new MainComponent (session), true);
+        setResizable (true, false);
+        setResizeLimits (820, 600, 32768, 32768);
+        centreWithSize (getWidth(), getHeight());
         setWantsKeyboardFocus (true);
+
+        if (auto* peer = getPeer())
+            useDarkTitleBar (peer->getNativeHandle());
+
+        // Shown last, once there is something to paint.
         setVisible (true);
         grabKeyboardFocus();
     }
@@ -28,7 +37,7 @@ public:
         if (key != juce::KeyPress::spaceKey)
             return DocumentWindow::keyPressed (key);
 
-        onSpacebar();
+        session.togglePlayback();
         return true;
     }
 
@@ -38,7 +47,7 @@ public:
     }
 
 private:
-    std::function<void()> onSpacebar;
+    PlaybackSession& session;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
 };
@@ -59,15 +68,17 @@ public:
             getApplicationName() + " " + getApplicationVersion()));
         juce::Logger::setCurrentLogger (logger.get());
 
+        juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
+
         session = std::make_unique<PlaybackSession>();
-        mainWindow = std::make_unique<MainWindow> (getApplicationName(),
-                                                   [this] { session->togglePlayback(); });
+        mainWindow = std::make_unique<MainWindow> (getApplicationName(), *session);
     }
 
     void shutdown() override
     {
         mainWindow.reset();
         session.reset();
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
 
         juce::Logger::writeToLog ("[DAW] Shutdown complete");
         juce::Logger::setCurrentLogger (nullptr);
@@ -75,6 +86,7 @@ public:
     }
 
 private:
+    DarkLookAndFeel lookAndFeel;
     std::unique_ptr<juce::FileLogger> logger;
     std::unique_ptr<PlaybackSession> session;
     std::unique_ptr<MainWindow> mainWindow;

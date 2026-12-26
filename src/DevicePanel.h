@@ -1,0 +1,41 @@
+#pragma once
+
+#include "AudioDeviceSettings.h"
+
+#include <functional>
+
+/** Chooses the audio device and shows the latency that results. */
+class DevicePanel final : public juce::Component,
+                          private juce::ChangeListener
+{
+public:
+    explicit DevicePanel (AudioDeviceSettings&);
+    ~DevicePanel() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    struct Row
+    {
+        juce::Label label;
+        juce::ComboBox box;
+    };
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void refresh();
+    void refreshSampleRates();
+    void refreshBufferSizes();
+    void refreshLatency();
+
+    void addRow (Row&, const juce::String& name, std::function<void()> onChange);
+    void changeMode (const juce::String&);
+    void showResult (const juce::Result&);
+
+    AudioDeviceSettings& settings;
+
+    juce::Label title, latencyTitle, latencyValue, latencyDetail, sharing, message;
+    Row mode, output, input, sampleRate, bufferSize;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DevicePanel)
+};

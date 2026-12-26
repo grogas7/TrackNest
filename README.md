@@ -3,9 +3,9 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Status: Milestone 1.** The app loops a generated 440 Hz test tone through
-Tracktion Engine on the default output device. The window is still blank. See
-[docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: Milestone 2.** The app plays a generated 440 Hz test tone through
+Tracktion Engine, with a transport bar, an audio device panel and a view of the
+track. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Requirements
 
@@ -42,8 +42,12 @@ open build/debug/DAW_artefacts/Debug/DAW.app
 
 Use the `release` preset for an optimised build.
 
-Press **Space** to play or stop the tone. The device, sample rate, buffer size and
-latency are logged each time playback starts:
+Press **Space** to play or stop the tone. Pressing Stop while stopped returns to
+the start. The panel on the right changes the audio device and shows the latency
+the driver reports; sizes the device refuses are greyed out. Your choice is kept for
+the next launch.
+
+The device and latency are also logged on every change and each time playback starts:
 
 - Windows: `%APPDATA%\DAW\DAW.log`
 - macOS: `~/Library/Logs/DAW/DAW.log`
@@ -58,9 +62,17 @@ is half of the round trip. Nothing is recorded or played back from it.
   JUCE 8.0.6 was replaced by commit `9d622faa` with JUCE 8.0.18, because 8.0.6
   lacks JUCE's security fixes for malformed audio files and bad plugin data, and
   v3.2.0 does not compile with 8.0.18.
-- **Latency is above the 10 ms target with default settings.** The Windows default
-  (WASAPI shared, 480 samples) reports 20 ms for the round trip. Choosing the
-  device type and buffer size comes in Milestone 2.
+- **The 10 ms round-trip target is out of reach on the development PC.** Shared mode
+  allows only 480 samples (20 ms). In exclusive mode Windows reports a 3 ms minimum
+  period for the device, which counts twice in each direction, so 12 ms is the floor
+  (144 samples at 48 kHz). The target stays as a goal for better audio interfaces and
+  ASIO. It is not a hard requirement for M2 or M3.
+- **Exclusive mode silences other apps on that device**, and some microphones refuse
+  it. If so, choose another input, or None.
+- **Changing the mode freezes the window for about 1.5 s.** JUCE waits that long
+  between closing one driver and opening the next.
+- **Windows' built-in MIDI synth is kept off.** It plays through the default audio
+  device, which blocks exclusive mode.
 - **Connecting or removing a MIDI device can stop playback.** Tracktion rebuilds
   its playback graph when the MIDI device list changes.
 - **The license decision is pending.** See below.

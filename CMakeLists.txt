@@ -38,8 +38,15 @@ juce_add_gui_app(DAW
 
 set(DAW_SOURCES
     src/main.cpp
+    src/AudioDeviceSettings.cpp
+    src/DarkLookAndFeel.cpp
+    src/DevicePanel.cpp
+    src/MainComponent.cpp
+    src/NativeTitleBar.cpp
     src/PlaybackSession.cpp
-    src/TestTone.cpp)
+    src/TestTone.cpp
+    src/TrackView.cpp
+    src/TransportBar.cpp)
 
 target_sources(DAW PRIVATE ${DAW_SOURCES})
 
@@ -52,7 +59,8 @@ target_compile_definitions(DAW PRIVATE
 
 target_link_libraries(DAW PRIVATE
     tracktion::tracktion_engine
-    juce::juce_recommended_config_flags)
+    juce::juce_recommended_config_flags
+    $<$<PLATFORM_ID:Windows>:dwmapi>)
 
 # Strict warnings go on our files only. JUCE modules compile inside this target,
 # so target-wide flags would bury our warnings under Tracktion's.

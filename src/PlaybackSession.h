@@ -1,5 +1,7 @@
 #pragma once
 
+#include "AudioDeviceSettings.h"
+
 #include <tracktion_engine/tracktion_engine.h>
 
 #include <memory>
@@ -12,20 +14,24 @@
 class PlaybackSession final
 {
 public:
-    /** Opens the system default audio device and builds the Edit. */
+    /** Opens the audio device last chosen, or the system default, and builds the Edit. */
     PlaybackSession();
     ~PlaybackSession();
 
     void togglePlayback();
 
-private:
-    void createEdit();
-    void logDevice() const;
-    void logLatency() const;
+    tracktion::Edit& getEdit()                  { return *edit; }
+    tracktion::AudioTrack& getTrack()           { return *tracktion::getAudioTracks (*edit).getFirst(); }
+    AudioDeviceSettings& getAudioDevice()       { return audioDevice; }
 
-    // The Edit refers to the engine, so it must be declared after it.
-    tracktion::engine::Engine engine;
-    std::unique_ptr<tracktion::engine::Edit> edit;
+private:
+    void leaveWindowsSynthClosed();
+    void addTestTone();
+
+    // The others refer to the engine, so it must be declared first.
+    tracktion::Engine engine;
+    AudioDeviceSettings audioDevice { engine };
+    std::unique_ptr<tracktion::Edit> edit;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlaybackSession)
 };
