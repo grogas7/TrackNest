@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioDeviceSettings.h"
+#include "PluginScanner.h"
 
 #include <tracktion_engine/tracktion_engine.h>
 
@@ -20,9 +21,19 @@ public:
 
     void togglePlayback();
 
+    /** Loads a plugin and puts it at the end of the track's chain. If it fails to
+        load, the track is left alone. Blocks while the plugin starts up.
+    */
+    juce::Result addPlugin (const juce::PluginDescription&);
+
+    /** The delay the plugins add, which Tracktion compensates for between tracks. */
+    int getPluginLatencySamples() const;
+    void logPluginLatency() const;
+
     tracktion::Edit& getEdit()                  { return *edit; }
     tracktion::AudioTrack& getTrack()           { return *tracktion::getAudioTracks (*edit).getFirst(); }
     AudioDeviceSettings& getAudioDevice()       { return audioDevice; }
+    PluginScanner& getPluginScanner()           { return pluginScanner; }
 
 private:
     void leaveWindowsSynthClosed();
@@ -31,6 +42,7 @@ private:
     // The others refer to the engine, so it must be declared first.
     tracktion::Engine engine;
     AudioDeviceSettings audioDevice { engine };
+    PluginScanner pluginScanner { engine };
     std::unique_ptr<tracktion::Edit> edit;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlaybackSession)

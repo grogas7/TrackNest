@@ -5,11 +5,13 @@
 MainComponent::MainComponent (PlaybackSession& session)
     : transportBar (session.getEdit(), [&session] { session.togglePlayback(); }),
       devicePanel (session.getAudioDevice()),
-      trackView (session.getTrack())
+      trackView (session.getTrack()),
+      pluginPanel (session)
 {
     addAndMakeVisible (transportBar);
     addAndMakeVisible (devicePanel);
     addAndMakeVisible (trackView);
+    addAndMakeVisible (pluginPanel);
 
     // Opaque and filled below, so nothing behind the window can ever show through.
     setOpaque (true);
@@ -26,5 +28,6 @@ void MainComponent::resized()
     auto area = getLocalBounds();
     transportBar.setBounds (area.removeFromTop (56));
     devicePanel.setBounds (area.removeFromRight (300));
-    trackView.setBounds (area);
+    trackView.setBounds (area.removeFromTop (130));
+    pluginPanel.setBounds (area);
 }

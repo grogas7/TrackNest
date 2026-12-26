@@ -57,10 +57,17 @@ class DawApplication final : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override       { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override    { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override             { return false; }
 
-    void initialise (const juce::String&) override
+    // Scanning plugins starts a second copy of this app, which has to be let through.
+    bool moreThanOneInstanceAllowed() override             { return getCommandLineParameters().contains ("PluginScan"); }
+
+    void initialise (const juce::String& commandLine) override
     {
+        // In that copy this call takes over: it scans plugins, shows no window and
+        // exits when the main app is finished with it.
+        if (tracktion::PluginManager::startChildProcessPluginScan (commandLine))
+            return;
+
         // A windowed app has no console, so the log needs a file to be readable
         // outside a debugger. Tracktion logs through the same logger.
         logger.reset (juce::FileLogger::createDefaultAppLogger (

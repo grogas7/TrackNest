@@ -1,9 +1,9 @@
 # FetchContent rather than CPM: it ships with CMake, so there is no extra script
 # to download, and two dependencies do not need CPM's version resolution.
 #
-# Licences (see LICENSE and README.md before distributing anything):
-#   JUCE 8            AGPLv3 or commercial JUCE licence
-#   Tracktion Engine  GPLv3 or commercial Tracktion licence
+# Licences (both are satisfied by this project's AGPLv3):
+#   JUCE 8            used under the AGPLv3
+#   Tracktion Engine  used under the GPLv3
 #
 # The two versions are a tested pair, so change them together:
 #   - JUCE must stay at 8.0.18 or later. That release completes the fixes for

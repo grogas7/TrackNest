@@ -43,7 +43,11 @@ set(DAW_SOURCES
     src/DevicePanel.cpp
     src/MainComponent.cpp
     src/NativeTitleBar.cpp
+    src/ParameterPanel.cpp
     src/PlaybackSession.cpp
+    src/PluginPanel.cpp
+    src/PluginScanner.cpp
+    src/PluginWindow.cpp
     src/TestTone.cpp
     src/TrackView.cpp
     src/TransportBar.cpp)
@@ -53,6 +57,7 @@ target_sources(DAW PRIVATE ${DAW_SOURCES})
 target_compile_definitions(DAW PRIVATE
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DAW,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:DAW,JUCE_VERSION>"
+    JUCE_PLUGINHOST_VST3=1
     # Neither is used, and each would add a system dependency.
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)

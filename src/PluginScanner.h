@@ -1,0 +1,51 @@
+#pragma once
+
+#include <tracktion_engine/tracktion_engine.h>
+
+/** Finds installed VST3 plugins without blocking the window.
+
+    A background thread drives the scan, and Tracktion loads each plugin in a
+    separate child process, so one that crashes while being scanned cannot take the
+    app with it. Results go into Tracktion's KnownPluginList, which it saves.
+
+    Sends a change message as the scan progresses and when it ends.
+*/
+class PluginScanner final : public juce::ChangeBroadcaster,
+                            private juce::Thread
+{
+public:
+    explicit PluginScanner (tracktion::Engine&);
+    ~PluginScanner() override;
+
+    enum class Scope
+    {
+        newOrChanged,   /**< Skips plugins already known, and those that failed before. */
+        everything
+    };
+
+    void start (Scope);
+    void cancel();
+    bool isScanning() const                     { return isThreadRunning(); }
+
+    /** The plugin being examined, for display. */
+    juce::String getCurrentPlugin() const;
+
+    /** Every known VST3 effect, by name. Instruments are left out: they need MIDI. */
+    juce::Array<juce::PluginDescription> getEffects() const;
+
+    /** Files that crashed or could not be read when scanned. */
+    int getNumFailed() const;
+
+private:
+    void run() override;
+    void setCurrentPlugin (const juce::String&);
+    void logResults (juce::AudioPluginFormat&) const;
+
+    tracktion::Engine& engine;
+    Scope scope = Scope::newOrChanged;
+
+    juce::CriticalSection currentPluginLock;
+    juce::String currentPlugin;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginScanner)
+};

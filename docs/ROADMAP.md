@@ -82,6 +82,10 @@ Done when:
 
 ## M3 — VST3 Plugin Hosting
 
+Status: done on Windows (2026-12-26), tested with AmpliTube 5 and Guitar Rig 7.
+
+macOS is not verified.
+
 Goal: Load a VST3 and process audio through it in real time.
 
 Tasks:

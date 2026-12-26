@@ -34,21 +34,17 @@ Primary goals: VST3 plugin hosting, minimal round-trip audio latency
 
 ## Licensing (IMPORTANT — check before adding code)
 
-- Tracktion Engine is **dual-licensed**: GPLv3 or commercial.
+- **This project is licensed under the AGPLv3** (see `LICENSE`), in a public repo.
 
-- JUCE 8 is separately **dual-licensed**: AGPLv3 (not GPLv3) or commercial.
+- JUCE 8 is used under its AGPLv3 option and Tracktion Engine under its GPLv3
 
-- Combining AGPLv3 + GPLv3 code is FSF-compatible, but the combined work inherits AGPLv3's network clause (section 13).
+  option. The project's AGPLv3 license satisfies both.
 
-- **The project license is not decided yet.** It is the owner's decision; do not pick one or replace the `LICENSE` placeholder unasked.
+- Keep all source and every dependency AGPLv3-compatible.
 
-- If this repo is public → it must satisfy both open-source licenses (GPLv3 for
+- AGPLv3 section 13 applies to the whole app: anyone who uses a modified version
 
-  Tracktion, AGPLv3 for JUCE); keep all source compatible with both.
-
-- If this repo is private → commercial licenses for both are required; do not publish
-
-  source publicly.
+  over a network must be offered its source.
 
 - VST3 SDK is MIT — safe to use and publish.
 

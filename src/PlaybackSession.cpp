@@ -1,15 +1,30 @@
 #include "PlaybackSession.h"
 
 #include "Log.h"
+#include "PluginWindow.h"
 #include "TestTone.h"
 
 namespace te = tracktion;
+
+namespace
+{
+
+class HostBehaviour final : public te::EngineBehaviour
+{
+public:
+    // Needs the matching check at the start of DawApplication::initialise().
+    bool canScanPluginsOutOfProcess() override      { return true; }
+};
+
+} // namespace
 
 // Constructing the Engine also opens the audio devices. Inputs are opened too,
 // because without one there is no input latency to report. Nothing is recorded or
 // monitored: no input is assigned to a track.
 PlaybackSession::PlaybackSession()
-    : engine (JUCE_APPLICATION_NAME_STRING)
+    : engine (JUCE_APPLICATION_NAME_STRING,
+              std::make_unique<PluginWindowProvider>(),
+              std::make_unique<HostBehaviour>())
 {
     logMessage ("Engine created, reports itself as: " + te::Engine::getVersion());
     audioDevice.logStatus();
@@ -23,6 +38,8 @@ PlaybackSession::PlaybackSession()
 
     edit = te::Edit::createSingleTrackEdit (engine);
     addTestTone();
+
+    pluginScanner.start (PluginScanner::Scope::newOrChanged);
 }
 
 PlaybackSession::~PlaybackSession()
@@ -70,6 +87,79 @@ void PlaybackSession::togglePlayback()
 
     logMessage ("Playing from " + juce::String (transport.getPosition().inSeconds(), 3) + " s");
     audioDevice.logStatus();
+    logPluginLatency();
+}
+
+juce::Result PlaybackSession::addPlugin (const juce::PluginDescription& description)
+{
+    const auto startTime = juce::Time::getMillisecondCounter();
+    te::Plugin::Ptr plugin;
+
+    // This only catches C++ exceptions. A plugin that crashes outright still takes the
+    // app with it, because it runs in our process.
+    try
+    {
+        plugin = edit->getPluginCache().createNewPlugin (te::ExternalPlugin::xmlTypeName, description);
+
+        if (plugin != nullptr)
+            plugin->initialiseFully();
+    }
+    catch (const std::exception& e)
+    {
+        return juce::Result::fail (description.name + " failed: " + e.what());
+    }
+    catch (...)
+    {
+        return juce::Result::fail (description.name + " failed to load");
+    }
+
+    auto* external = dynamic_cast<te::ExternalPlugin*> (plugin.get());
+
+    if (external == nullptr || external->getAudioPluginInstance() == nullptr)
+    {
+        const auto reason = external != nullptr ? external->getLoadError() : juce::String();
+        logMessage ("ERROR: could not load " + description.name + ": " + reason);
+        return juce::Result::fail ("Could not load " + description.name + ". " + reason);
+    }
+
+    // The track's own volume and level meter stay at the end.
+    auto& chain = getTrack().pluginList;
+    edit->getUndoManager().beginNewTransaction ("Add " + description.name);
+    chain.insertPlugin (plugin, chain.getPluginsOfType<te::ExternalPlugin>().size(), nullptr);
+
+    logMessage ("Loaded " + description.pluginFormatName + " " + description.name + " " + description.version + " in "
+                + juce::String (juce::Time::getMillisecondCounter() - startTime) + " ms, "
+                + juce::String (external->getNumAutomatableParameters() - 2) + " automatable parameters");
+    return juce::Result::ok();
+}
+
+int PlaybackSession::getPluginLatencySamples() const
+{
+    // The playback graph knows the figure it is actually compensating for.
+    if (auto* context = edit->getCurrentPlaybackContext())
+        return context->getLatencySamples();
+
+    return 0;
+}
+
+void PlaybackSession::logPluginLatency() const
+{
+    const auto* track = te::getAudioTracks (*edit).getFirst();
+    const auto plugins = track->pluginList.getPluginsOfType<te::ExternalPlugin>();
+
+    for (auto* plugin : plugins)
+        if (auto* instance = plugin->getAudioPluginInstance())
+            logMessage ("Plugin latency: " + plugin->getName() + " reports "
+                        + juce::String (instance->getLatencySamples()) + " samples"
+                        + (plugin->isEnabled() ? "" : " (bypassed)"));
+
+    const auto graphSamples = getPluginLatencySamples();
+    logMessage ("Delay compensation: playback graph latency is " + juce::String (graphSamples) + " samples");
+
+    if (const auto device = audioDevice.getLatency())
+        logMessage ("Total latency, device and plugins: "
+                    + juce::String (device->total() + graphSamples) + " samples ("
+                    + juce::String (device->toMs (device->total() + graphSamples), 2) + " ms)");
 }
 
 void PlaybackSession::addTestTone()

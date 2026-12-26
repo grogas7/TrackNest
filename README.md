@@ -3,9 +3,9 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Status: Milestone 2.** The app plays a generated 440 Hz test tone through
-Tracktion Engine, with a transport bar, an audio device panel and a view of the
-track. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: Milestone 3.** The app plays a generated 440 Hz test tone through VST3
+effects on one track, with a transport bar, an audio device panel, and the plugins'
+own windows and parameters. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Requirements
 
@@ -47,6 +47,10 @@ the start. The panel on the right changes the audio device and shows the latency
 the driver reports; sizes the device refuses are greyed out. Your choice is kept for
 the next launch.
 
+The panel under the track adds VST3 effects from the standard folders, opens their
+editors, bypasses or removes them, and lists their parameters. New plugins are found
+at launch; Rescan checks every one again, including any that failed before.
+
 The device and latency are also logged on every change and each time playback starts:
 
 - Windows: `%APPDATA%\DAW\DAW.log`
@@ -73,16 +77,29 @@ is half of the round trip. Nothing is recorded or played back from it.
   between closing one driver and opening the next.
 - **Windows' built-in MIDI synth is kept off.** It plays through the default audio
   device, which blocks exclusive mode.
+- **A plugin that crashes during playback takes the app down with it.** Plugins run
+  inside the app; only scanning happens in a separate process. Hosting plugins
+  outside the app is deferred.
+- **Loading a plugin freezes the window until it is ready**, about 2.6 s for
+  AmpliTube 5. VST3 plugins have to be created on the message thread.
+- **Space may not reach the transport while a plugin's window has focus.** Not tested.
+- **Plugins are not remembered after closing the app**, because there is no project
+  saving yet. VST3 instruments are not listed, because there is no MIDI yet.
+- **Moving a parameter cannot be undone.** `Edit::UndoManager` records adding,
+  removing and bypassing a plugin, but not parameter changes. There is no undo
+  button yet either.
+- **Debug builds report a 64-byte leak on exit** if a plugin's editor was opened: one
+  accessibility object. Minor, cause not found.
 - **Connecting or removing a MIDI device can stop playback.** Tracktion rebuilds
   its playback graph when the MIDI device list changes.
-- **The license decision is pending.** See below.
 
 ## License
 
-Not chosen yet; see [LICENSE](LICENSE). Do not publish this repository or
-distribute binaries until it is.
+DAW is licensed under the GNU Affero General Public License, version 3. See
+[LICENSE](LICENSE). That license also satisfies the open-source terms of both
+dependencies:
 
-| Dependency       | License                          |
-| ---------------- | -------------------------------- |
-| JUCE 8           | AGPLv3 or commercial             |
-| Tracktion Engine | GPLv3 or commercial              |
+| Dependency       | Used under | Also available under   |
+| ---------------- | ---------- | ---------------------- |
+| JUCE 8           | AGPLv3     | JUCE commercial        |
+| Tracktion Engine | GPLv3      | Tracktion commercial   |

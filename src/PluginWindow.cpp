@@ -1,0 +1,95 @@
+#include "PluginWindow.h"
+
+#include "DarkLookAndFeel.h"
+#include "NativeTitleBar.h"
+
+namespace te = tracktion;
+
+namespace
+{
+
+class PluginWindow final : public juce::DocumentWindow
+{
+public:
+    explicit PluginWindow (te::Plugin& p)
+        : DocumentWindow (p.getName(), palette::background, DocumentWindow::closeButton),
+          plugin (p)
+    {
+        setUsingNativeTitleBar (true);
+
+        if (auto* peer = getPeer())
+            useDarkTitleBar (peer->getNativeHandle());
+
+        createEditor();
+        setTopLeftPosition (plugin.windowState->choosePositionForPluginWindow());
+        isPositioned = true;
+    }
+
+    ~PluginWindow() override
+    {
+        // Settings changed in the editor only reach the Edit when they are flushed.
+        plugin.edit.flushPluginStateIfNeeded (plugin);
+        clearContentComponent();
+    }
+
+    bool hasEditor() const      { return getContentComponent() != nullptr; }
+
+    void createEditor()
+    {
+        // Some plugins allow only one editor at a time, so drop the old one first.
+        clearContentComponent();
+
+        if (auto editor = plugin.createEditor())
+        {
+            const auto canResize = editor->allowWindowResizing();
+            setContentOwned (editor.release(), true);
+            setResizable (canResize, false);
+        }
+    }
+
+    // Deletes this window, but not the plugin.
+    void closeButtonPressed() override
+    {
+        plugin.windowState->closeWindowExplicitly();
+    }
+
+    void moved() override
+    {
+        DocumentWindow::moved();
+
+        if (isPositioned)
+            plugin.windowState->lastWindowBounds = getBounds();
+    }
+
+private:
+    te::Plugin& plugin;
+    bool isPositioned = false;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginWindow)
+};
+
+} // namespace
+
+std::unique_ptr<juce::Component> PluginWindowProvider::createPluginWindow (te::PluginWindowState& state)
+{
+    auto* pluginState = dynamic_cast<te::Plugin::WindowState*> (&state);
+
+    if (pluginState == nullptr)
+        return {};
+
+    auto window = std::make_unique<PluginWindow> (pluginState->plugin);
+
+    if (! window->hasEditor())
+        return {};
+
+    return window;
+}
+
+void PluginWindowProvider::recreatePluginWindowContentAsync (te::Plugin& plugin)
+{
+    juce::MessageManager::callAsync ([window = juce::Component::SafePointer (plugin.windowState->pluginWindow.get())]
+    {
+        if (auto* pluginWindow = dynamic_cast<PluginWindow*> (window.getComponent()))
+            pluginWindow->createEditor();
+    });
+}

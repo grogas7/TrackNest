@@ -7,6 +7,10 @@ DarkLookAndFeel::DarkLookAndFeel()
     // colour is too low in contrast.
     setColour (juce::TextButton::buttonOnColourId, palette::accent);
     setColour (juce::TextButton::textColourOnId, palette::onAccent);
+
+    // The scheme draws a slider's thumb in the same grey as its track.
+    setColour (juce::Slider::thumbColourId, palette::accent);
+    setColour (juce::Slider::trackColourId, palette::accent);
 }
 
 juce::LookAndFeel_V4::ColourScheme DarkLookAndFeel::createColourScheme()
