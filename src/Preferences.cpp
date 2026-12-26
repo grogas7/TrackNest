@@ -123,7 +123,7 @@ juce::File Preferences::getProjectFolder()
     if (const auto path = getFile().getValue (kProjectFolder); juce::File::isAbsolutePath (path))
         return juce::File (path);
 
-    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("DAW Projects");
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (JUCE_APPLICATION_NAME_STRING " Projects");
 }
 
 void Preferences::setProjectFolder (const juce::File& folder)

@@ -12,7 +12,7 @@ class TestEdit final
 {
     struct Storage final : public tracktion::PropertyStorage
     {
-        explicit Storage (juce::File f) : PropertyStorage ("DAW tests"), folder (std::move (f)) {}
+        explicit Storage (juce::File f) : PropertyStorage ("TrackNest tests"), folder (std::move (f)) {}
 
         juce::File getAppCacheFolder() override     { return folder; }
         juce::File getAppPrefsFolder() override     { return folder; }
@@ -40,7 +40,7 @@ class TestEdit final
         ~TemporaryFolder()      { folder.deleteRecursively(); }
 
         juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                .getChildFile ("DAW tests " + juce::Uuid().toString());
+                                .getChildFile ("TrackNest tests " + juce::Uuid().toString());
     };
 
     TemporaryFolder temporary;

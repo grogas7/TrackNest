@@ -11,8 +11,8 @@ namespace
 {
 
 /** Only backups have it. */
-const juce::Identifier kOriginalFile ("dawOriginalFile");
-const juce::Identifier kIsBackup ("dawIsBackup");
+const juce::Identifier kOriginalFile ("trackNestOriginalFile");
+const juce::Identifier kIsBackup ("trackNestIsBackup");
 
 template <typename Function>
 void visitAll (juce::ValueTree tree, const Function& visit)

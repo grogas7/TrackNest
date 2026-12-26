@@ -1,4 +1,4 @@
-# ROADMAP
+# TrackNest Roadmap
 
 
 
@@ -199,8 +199,7 @@ Done when:
 
 ## M6.5 — UI Polish
 
-Status: built and tested on Windows (2026-12-27), waiting to be checked by eye. macOS is not
-verified.
+Status: done on Windows (2026-12-27). macOS is not verified.
 
 Goal: A cohesive, modern dark interface whose colours can be changed.
 

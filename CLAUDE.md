@@ -1,10 +1,10 @@
-# CLAUDE.md — DAW Project
+# CLAUDE.md — TrackNest
 
 
 
 ## Project
 
-A low-latency desktop DAW built on **JUCE + Tracktion Engine** (C++20, CMake).
+TrackNest is a low-latency desktop DAW built on **JUCE + Tracktion Engine** (C++20, CMake).
 
 Target platforms: Windows 10/11 and macOS 13+ (Linux optional, later).
 

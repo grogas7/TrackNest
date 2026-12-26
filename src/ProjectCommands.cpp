@@ -90,7 +90,7 @@ void ProjectCommands::ask (juce::MessageBoxIconType icon, const juce::String& ti
 
 void ProjectCommands::showError (const juce::String& message)
 {
-    ask (juce::MessageBoxIconType::WarningIcon, "DAW", message, { "OK" }, [] (int) {});
+    ask (juce::MessageBoxIconType::WarningIcon, JUCE_APPLICATION_NAME_STRING, message, { "OK" }, [] (int) {});
 }
 
 //==============================================================================
@@ -350,7 +350,7 @@ void ProjectCommands::offerRecovery (std::function<void()> otherwise)
     }
 
     ask (juce::MessageBoxIconType::QuestionIcon, "Recover unsaved changes",
-         "DAW did not close properly last time.\n\nThere are unsaved changes from "
+         JUCE_APPLICATION_NAME_STRING " did not close properly last time.\n\nThere are unsaved changes from "
              + backup.getLastModificationTime().toString (true, true, false) + ". Recover them?",
          { "Recover", "Don't recover" },
          [this, backup, otherwise = std::move (otherwise)] (int button)

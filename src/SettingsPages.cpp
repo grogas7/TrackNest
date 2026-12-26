@@ -1,5 +1,6 @@
 #include "SettingsPages.h"
 
+#include "AppLogo.h"
 #include "ColourEditor.h"
 #include "DevicePanel.h"
 #include "HostBehaviour.h"
@@ -444,7 +445,8 @@ GeneralPage::GeneralPage (Preferences& preferences)
     });
     addNote ("To recover from after a crash. Your project file only changes when you save.");
 
-    addSection ("About");
+    addSection ("About " JUCE_APPLICATION_NAME_STRING);
+    addWide (std::make_unique<AppLogo>(), 96);
     addRow ("Version", std::make_unique<juce::Label> (juce::String(), JUCE_APPLICATION_VERSION_STRING), 0, 18);
     addRow ("Licence", std::make_unique<juce::Label> (juce::String(), "GNU Affero General Public License, version 3"), 0, 18);
 }

@@ -14,7 +14,7 @@ endif()
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
-project(DAW VERSION 0.0.1 LANGUAGES C CXX)
+project(TrackNest VERSION 0.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,19 +26,37 @@ enable_testing()
 
 include(cmake/Dependencies.cmake)
 
-# Placeholders until the product has a name; BUNDLE_ID must be final before any
-# signed macOS build ships.
-juce_add_gui_app(DAW
-    PRODUCT_NAME "DAW"
-    COMPANY_NAME "DAW"
-    BUNDLE_ID "com.example.daw"
+# The bundle ID can still change, but must be final before any signed macOS build ships.
+juce_add_gui_app(TrackNest
+    PRODUCT_NAME "TrackNest"
+    COMPANY_NAME "TrackNest"
+    BUNDLE_ID "com.tracknest.app"
+    # JUCE draws every size of the .ico and .icns from this, so no PNG has to be kept.
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/logo.svg"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/assets/logo.svg"
     # macOS terminates an app that opens an input device without this.
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Audio input is used for recording and for measuring latency.")
 
-set(DAW_SOURCES
+# JUCE makes the icon while configuring, and does not tell the build that the Windows
+# resource contains it. Without these, a new logo would not reach the app until a clean build.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS assets/logo.svg)
+if(WIN32)
+    set(TRACKNEST_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/TrackNest_artefacts/JuceLibraryCode")
+    set_source_files_properties("${TRACKNEST_GENERATED}/TrackNest_resources.rc" PROPERTIES
+        OBJECT_DEPENDS "${TRACKNEST_GENERATED}/icon.ico")
+endif()
+
+# The logo again, for the app to draw while it runs.
+juce_add_binary_data(TrackNestAssets
+    HEADER_NAME "TrackNestAssets.h"
+    NAMESPACE TrackNestAssets
+    SOURCES assets/logo.svg)
+
+set(TRACKNEST_SOURCES
     src/main.cpp
     src/ActionsPanel.cpp
+    src/AppLogo.cpp
     src/AudioDeviceSettings.cpp
     src/AudioInputControl.cpp
     src/AudioInputs.cpp
@@ -103,7 +121,7 @@ set(DAW_SOURCES
 # The tests are part of the debug app, so that JUCE and Tracktion, which take minutes
 # to compile, do not have to be built a second time for a test program.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-    list(APPEND DAW_SOURCES
+    list(APPEND TRACKNEST_SOURCES
         tests/AppearanceTests.cpp
         tests/AudioRecordingTests.cpp
         tests/AutomationTests.cpp
@@ -114,21 +132,22 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         tests/RoutingTests.cpp
         tests/TestRunner.cpp
         tests/TimelineMouseTests.cpp)
-    target_compile_definitions(DAW PRIVATE DAW_INCLUDE_TESTS=1)
-    add_test(NAME UnitTests COMMAND DAW --run-tests)
+    target_compile_definitions(TrackNest PRIVATE TRACKNEST_INCLUDE_TESTS=1)
+    add_test(NAME UnitTests COMMAND TrackNest --run-tests)
 endif()
 
-target_sources(DAW PRIVATE ${DAW_SOURCES})
+target_sources(TrackNest PRIVATE ${TRACKNEST_SOURCES})
 
-target_compile_definitions(DAW PRIVATE
-    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DAW,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:DAW,JUCE_VERSION>"
+target_compile_definitions(TrackNest PRIVATE
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:TrackNest,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:TrackNest,JUCE_VERSION>"
     JUCE_PLUGINHOST_VST3=1
     # Neither is used, and each would add a system dependency.
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 
-target_link_libraries(DAW PRIVATE
+target_link_libraries(TrackNest PRIVATE
+    TrackNestAssets
     tracktion::tracktion_engine
     juce::juce_recommended_config_flags
     $<$<PLATFORM_ID:Windows>:dwmapi>)
@@ -136,9 +155,9 @@ target_link_libraries(DAW PRIVATE
 # Strict warnings go on our files only. JUCE modules compile inside this target,
 # so target-wide flags would bury our warnings under Tracktion's.
 if(MSVC)
-    set(DAW_WARNING_FLAGS /W4)
+    set(TRACKNEST_WARNING_FLAGS /W4)
 else()
-    set(DAW_WARNING_FLAGS -Wall -Wextra)
+    set(TRACKNEST_WARNING_FLAGS -Wall -Wextra)
 endif()
-set_source_files_properties(${DAW_SOURCES} PROPERTIES
-    COMPILE_OPTIONS "${DAW_WARNING_FLAGS}")
+set_source_files_properties(${TRACKNEST_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "${TRACKNEST_WARNING_FLAGS}")

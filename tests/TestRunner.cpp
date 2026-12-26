@@ -18,7 +18,7 @@ int runUnitTests (const juce::String& group)
     runner.setAssertOnFailure (false);
     juce::Array<juce::UnitTest*> tests;
 
-    for (auto* test : juce::UnitTest::getTestsInCategory ("DAW"))
+    for (auto* test : juce::UnitTest::getTestsInCategory ("TrackNest"))
         if (group.isEmpty() || test->getName() == group)
             tests.add (test);
 

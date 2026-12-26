@@ -10,7 +10,7 @@ namespace te = tracktion;
 class TimelineMouseTests final : public juce::UnitTest
 {
 public:
-    TimelineMouseTests() : UnitTest ("Timeline mouse", "DAW") {}
+    TimelineMouseTests() : UnitTest ("Timeline mouse", "TrackNest") {}
 
     void runTest() override
     {

@@ -1,4 +1,4 @@
-# DAW
+# TrackNest
 
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
@@ -32,13 +32,13 @@ cmake --build --preset debug
 Run it on Windows:
 
 ```
-.\build\debug\DAW_artefacts\Debug\DAW.exe
+.\build\debug\TrackNest_artefacts\Debug\TrackNest.exe
 ```
 
 Run it on macOS:
 
 ```
-open build/debug/DAW_artefacts/Debug/DAW.app
+open build/debug/TrackNest_artefacts/Debug/TrackNest.app
 ```
 
 Use the `release` preset for an optimised build.
@@ -106,21 +106,21 @@ for the next launch.
 
 The device and latency are also logged on every change and each time playback starts:
 
-- Windows: `%APPDATA%\DAW\DAW.log`
-- macOS: `~/Library/Logs/DAW/DAW.log`
+- Windows: `%APPDATA%\TrackNest\TrackNest.log`
+- macOS: `~/Library/Logs/TrackNest/TrackNest.log`
 
 ## Tests
 
 `ctest --preset debug` runs the unit tests, which cover editing, undo, the mouse on the
 timeline, automation lanes and piano roll, audio and MIDI recording, what mixing and
 routing do to the sound, saving and opening projects, and colour schemes. They are part of the debug app, so build that
-first. `DAW --run-tests=Projects` runs one group on its own.
+first. `TrackNest --run-tests=Projects` runs one group on its own.
 
 ## Projects
 
 A project is one `.tracktionedit` file, in Tracktion Engine's own XML format. It holds the
 tracks, clips, notes, plugins with their settings, sends, outputs, automation, the mix, the
-tempo and the loop. New ones are offered a place in `Documents/DAW Projects`, which you can
+tempo and the loop. New ones are offered a place in `Documents/TrackNest Projects`, which you can
 change in the settings.
 
 - **Audio is not inside the file**, only the paths to it. Audio in the project's folder, or
@@ -157,13 +157,14 @@ for the next launch.
 
 In the code, [src/Theme.h](src/Theme.h) has the colours by purpose. Apart from the black and
 white of piano keys, nothing else names one. All icons are drawn in
-[src/Icons.cpp](src/Icons.cpp).
+[src/Icons.cpp](src/Icons.cpp). The logo is [assets/logo.svg](assets/logo.svg): the build makes
+the app's icon from it, and the app draws it in the window and in File > Settings > General.
 
 ## Settings and files the app keeps
 
 File > Settings also has the audio device, the folders searched for VST3 plugins, a list of
-the shortcuts, the project folder, and how often to autosave. The app keeps its files in `%APPDATA%\DAW` on
-Windows and `~/Library/DAW` on macOS:
+the shortcuts, the project folder, and how often to autosave. The app keeps its files in
+`%APPDATA%\TrackNest` on Windows and `~/Library/TrackNest` on macOS:
 
 | File | Has |
 | --- | --- |
@@ -171,7 +172,19 @@ Windows and `~/Library/DAW` on macOS:
 | `Settings.xml` | Tracktion's settings: the audio device, inputs, and plugins found |
 | `Autosave` | The backup of unsaved changes, and the last one you chose not to recover |
 | `Recordings` | Audio recorded in projects that were not saved yet |
-| `DAW.log` | What happened, for finding problems |
+| `TrackNest.log` | What happened, for finding problems |
+
+### If you used the app when it was called DAW
+
+TrackNest was first called DAW, and kept its files in `%APPDATA%\DAW` (`~/Library/DAW` on
+macOS). It does not move, change or delete that folder, and starts with settings of its own.
+
+- **Choose the audio device again**, along with any other settings. Plugins are found again by
+  themselves.
+- **Projects open as before.** Their files have not changed, and saved ones have their own
+  copies of their recordings.
+- **Recordings from projects you never saved** are still in the old folder's `Recordings`.
+- To bring everything along, close the app and copy what is in the old folder to the new one.
 
 ## Recording audio
 
@@ -236,7 +249,7 @@ round trip that the app shows.
   inputs a track has and whether it is armed, the playhead and loop, and the audio device
   settings. Undo is off while recording.
 - **Recordings are never deleted by the app.** Saving a project copies the ones it uses and
-  leaves the originals in `%APPDATA%\DAW\Recordings`, because undo may still need them. The
+  leaves the originals in `%APPDATA%\TrackNest\Recordings`, because undo may still need them. The
   folder grows until you clear it.
 - **Audio is recorded from inputs 1 + 2, in stereo, unless you choose otherwise.** With a
   single microphone on an audio interface, choose Input 1 on the track, or it is heard on
@@ -277,7 +290,7 @@ round trip that the app shows.
 
 ## License
 
-DAW is licensed under the GNU Affero General Public License, version 3. See
+TrackNest is licensed under the GNU Affero General Public License, version 3. See
 [LICENSE](LICENSE). That license also satisfies the open-source terms of both
 dependencies:
 

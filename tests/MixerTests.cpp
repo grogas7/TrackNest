@@ -8,7 +8,7 @@ namespace te = tracktion;
 class MixerTests final : public juce::UnitTest
 {
 public:
-    MixerTests() : UnitTest ("Mixer", "DAW") {}
+    MixerTests() : UnitTest ("Mixer", "TrackNest") {}
 
     void runTest() override
     {

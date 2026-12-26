@@ -12,7 +12,7 @@ namespace te = tracktion;
 class ProjectTests final : public juce::UnitTest
 {
 public:
-    ProjectTests() : UnitTest ("Projects", "DAW") {}
+    ProjectTests() : UnitTest ("Projects", "TrackNest") {}
 
     void runTest() override
     {

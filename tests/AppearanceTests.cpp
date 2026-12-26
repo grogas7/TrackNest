@@ -1,5 +1,6 @@
 #include "TestEdit.h"
 
+#include "../src/AppLogo.h"
 #include "../src/PluginCatalogue.h"
 #include "../src/Preferences.h"
 #include "../src/ThemeManager.h"
@@ -15,7 +16,7 @@ namespace te = tracktion;
 class AppearanceTests final : public juce::UnitTest
 {
 public:
-    AppearanceTests() : UnitTest ("Appearance", "DAW") {}
+    AppearanceTests() : UnitTest ("Appearance", "TrackNest") {}
 
     void runTest() override
     {
@@ -26,6 +27,7 @@ public:
         testTrackColours();
         testTimeGrid();
         testCatalogue();
+        testLogo();
         theme::setAppearance ({});
     }
 
@@ -379,6 +381,24 @@ private:
         expectFound (Category::favourites, "", { "Guitar Rig 7" });
         expectFound (Category::all, "  NATIVE  rig ", { "Guitar Rig 7" });
         expectFound (Category::instruments, "rig", {});
+    }
+
+    void testLogo()
+    {
+        beginTest ("The logo is built in, and can be drawn at the sizes a window needs");
+        expect (appLogo::create() != nullptr);
+
+        for (const auto& [scale, size] : { std::pair (1.0, 32), std::pair (1.5, 64), std::pair (2.0, 64), std::pair (3.0, 128) })
+        {
+            const auto image = appLogo::renderForWindow (scale);
+            expectEquals (image.getWidth(), size);
+            expectEquals (image.getHeight(), size);
+
+            // The bar of the T, which is well inside a shape of one colour.
+            const auto colour = image.getPixelAt (size * 3 / 10, size * 5 / 16);
+            expect (colour.getAlpha() == 255 && colour.getBlue() > 200 && colour.getGreen() < 160, colour.toString());
+            expect (image.getPixelAt (0, 0).isTransparent() && image.getPixelAt (size - 1, size - 1).isTransparent(), "nothing outside the rounded shape");
+        }
     }
 };
 

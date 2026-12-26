@@ -90,7 +90,7 @@ private:
 class AudioRecordingTests final : public juce::UnitTest
 {
 public:
-    AudioRecordingTests() : UnitTest ("Audio recording", "DAW") {}
+    AudioRecordingTests() : UnitTest ("Audio recording", "TrackNest") {}
 
     void runTest() override
     {

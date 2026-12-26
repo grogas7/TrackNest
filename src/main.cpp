@@ -1,3 +1,4 @@
+#include "AppLogo.h"
 #include "MainComponent.h"
 #include "NativeTitleBar.h"
 #include "PlaybackSession.h"
@@ -6,7 +7,7 @@
 #include "ProjectFile.h"
 #include "ThemeManager.h"
 
-#if DAW_INCLUDE_TESTS
+#if TRACKNEST_INCLUDE_TESTS
  #include "../tests/TestRunner.h"
 #endif
 
@@ -38,7 +39,10 @@ public:
         setWantsKeyboardFocus (true);
 
         if (auto* peer = getPeer())
+        {
             useDarkTitleBar (peer->getNativeHandle());
+            peer->setIcon (appLogo::renderForWindow (peer->getPlatformScaleFactor()));
+        }
 
         session.onEditClosing = [this] { deleteContent(); };
         session.onEditOpened = [this] { createContent (false); };
@@ -129,7 +133,7 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
 };
 
-class DawApplication final : public juce::JUCEApplication
+class TrackNestApplication final : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override       { return JUCE_APPLICATION_NAME_STRING; }
@@ -150,7 +154,7 @@ public:
         if (tracktion::PluginManager::startChildProcessPluginScan (commandLine))
             return;
 
-       #if DAW_INCLUDE_TESTS
+       #if TRACKNEST_INCLUDE_TESTS
         if (commandLine.contains ("--run-tests"))
         {
             setApplicationReturnValue (runUnitTests (commandLine.fromFirstOccurrenceOf ("--run-tests=", false, false).removeCharacters ("\"").trim()) == 0 ? 0 : 1);
@@ -217,7 +221,7 @@ public:
         preferences.reset();
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
 
-        juce::Logger::writeToLog ("[DAW] Shutdown complete");
+        juce::Logger::writeToLog ("[TrackNest] Shutdown complete");
         juce::Logger::setCurrentLogger (nullptr);
         logger.reset();
     }
@@ -242,4 +246,4 @@ private:
 
 } // namespace
 
-START_JUCE_APPLICATION (DawApplication)
+START_JUCE_APPLICATION (TrackNestApplication)

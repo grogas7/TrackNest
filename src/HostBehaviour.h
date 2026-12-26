@@ -17,7 +17,7 @@ public:
 
     juce::File getFileForNewAudioRecording (tracktion::Track&, const juce::String& extension) override;
 
-    // Needs the matching check at the start of DawApplication::initialise().
+    // Needs the matching check at the start of TrackNestApplication::initialise().
     bool canScanPluginsOutOfProcess() override              { return true; }
 
     /** Offers the inputs both in pairs and one by one. Tracktion's own list has only pairs,

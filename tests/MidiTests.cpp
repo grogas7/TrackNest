@@ -10,7 +10,7 @@ namespace te = tracktion;
 class MidiTests final : public juce::UnitTest
 {
 public:
-    MidiTests() : UnitTest ("MIDI", "DAW") {}
+    MidiTests() : UnitTest ("MIDI", "TrackNest") {}
 
     void runTest() override
     {

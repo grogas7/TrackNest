@@ -7,7 +7,7 @@ namespace te = tracktion;
 class RoutingTests final : public juce::UnitTest
 {
 public:
-    RoutingTests() : UnitTest ("Routing", "DAW") {}
+    RoutingTests() : UnitTest ("Routing", "TrackNest") {}
 
     void runTest() override
     {

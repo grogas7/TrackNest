@@ -547,5 +547,5 @@ void MainComponent::importFiles (const juce::Array<juce::File>& files)
 
 void MainComponent::showError (const juce::String& message)
 {
-    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "DAW", message);
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, JUCE_APPLICATION_NAME_STRING, message);
 }

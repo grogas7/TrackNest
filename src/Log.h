@@ -7,5 +7,5 @@
 */
 inline void logMessage (const juce::String& message)
 {
-    juce::Logger::writeToLog ("[DAW] " + message);
+    juce::Logger::writeToLog ("[TrackNest] " + message);
 }

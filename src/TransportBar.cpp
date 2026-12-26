@@ -8,9 +8,9 @@ namespace
 {
 
 #if JUCE_MAC
- #define DAW_COMMAND_KEY "Cmd"
+ #define TRACKNEST_COMMAND_KEY "Cmd"
 #else
- #define DAW_COMMAND_KEY "Ctrl"
+ #define TRACKNEST_COMMAND_KEY "Ctrl"
 #endif
 
 /** mm:ss.ms */
@@ -61,8 +61,8 @@ TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlaybac
     undoButton.onClick = [this] { commands.undo(); };
     redoButton.onClick = [this] { commands.redo(); };
 
-    undoButton.setTooltip ("Undo (" DAW_COMMAND_KEY "+Z)");
-    redoButton.setTooltip ("Redo (" DAW_COMMAND_KEY "+Shift+Z)");
+    undoButton.setTooltip ("Undo (" TRACKNEST_COMMAND_KEY "+Z)");
+    redoButton.setTooltip ("Redo (" TRACKNEST_COMMAND_KEY "+Shift+Z)");
     startButton.setTooltip ("Return to the start (Home)");
     playButton.setTooltip ("Play or stop (Space)");
     recordButton.setTooltip ("Record on the armed tracks (R)");

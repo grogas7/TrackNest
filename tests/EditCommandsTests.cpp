@@ -5,7 +5,7 @@ namespace te = tracktion;
 class EditCommandsTests final : public juce::UnitTest
 {
 public:
-    EditCommandsTests() : UnitTest ("Edit commands", "DAW") {}
+    EditCommandsTests() : UnitTest ("Edit commands", "TrackNest") {}
 
     void runTest() override
     {
