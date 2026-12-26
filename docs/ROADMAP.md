@@ -130,8 +130,7 @@ Done when:
 
 ## M5 — Mixer, Routing & Automation
 
-Status: built and tested on Windows (2026-12-27), waiting for a check by eye and ear.
-macOS is not verified.
+Status: done on Windows (2026-12-27). macOS is not verified.
 
 Goal: Full mix workflow.
 
