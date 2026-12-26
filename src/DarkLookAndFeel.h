@@ -16,6 +16,32 @@ namespace palette
     inline const juce::Colour warning     { 0xffe0a458 };
 }
 
+/** Sizes shared between components, in pixels. */
+namespace metrics
+{
+    inline constexpr int padding            = 14;
+    inline constexpr int gap                = 8;
+    inline constexpr int controlHeight      = 28;
+    inline constexpr int splitterWidth      = 5;
+    inline constexpr int trackHeight        = 84;
+    inline constexpr int trackHeaderWidth   = 200;
+    inline constexpr float cornerSize       = 4.0f;
+}
+
+namespace fonts
+{
+    inline juce::FontOptions caption()      { return juce::FontOptions (12.0f); }
+    inline juce::FontOptions body()         { return juce::FontOptions (13.5f); }
+    inline juce::FontOptions title()        { return juce::FontOptions (16.0f); }
+    inline juce::FontOptions display()      { return juce::FontOptions (28.0f); }
+
+    /** Every digit is the same width, so numbers do not jitter as they change. */
+    inline juce::FontOptions digits()
+    {
+        return juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 26.0f, juce::Font::plain);
+    }
+}
+
 class DarkLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:

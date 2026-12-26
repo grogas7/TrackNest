@@ -20,7 +20,7 @@ public:
 
         for (auto* label : { &name, &value })
         {
-            label->setFont (juce::FontOptions (13.0f));
+            label->setFont (fonts::caption());
             label->setBorderSize ({});
             addAndMakeVisible (label);
         }
@@ -66,7 +66,7 @@ public:
     {
         auto area = getLocalBounds().reduced (10, 0);
         name.setBounds (area.removeFromLeft (area.getWidth() * 2 / 5));
-        value.setBounds (area.removeFromRight (90));
+        value.setBounds (area.removeFromRight (area.getWidth() * 2 / 5));
         slider.setBounds (area.reduced (6, 0));
     }
 
@@ -92,7 +92,7 @@ private:
 //==============================================================================
 ParameterPanel::ParameterPanel()
 {
-    title.setFont (juce::FontOptions (13.0f));
+    title.setFont (fonts::caption());
     title.setColour (juce::Label::textColourId, palette::mutedText);
     addAndMakeVisible (title);
 

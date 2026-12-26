@@ -1,0 +1,80 @@
+#pragma once
+
+#include "ClipComponent.h"
+#include "EditCommands.h"
+
+/** The lanes and the clips on them. Handles selecting, dragging, trimming and dropped
+    files.
+
+    A drag is only drawn until the mouse is let go. Then it changes the Edit once, so it
+    is one undo step and does not disturb playback on the way.
+*/
+class TrackArea final : public juce::Component,
+                        public juce::FileDragAndDropTarget,
+                        private juce::ChangeListener
+{
+public:
+    TrackArea (EditCommands&, const TimelineScale&);
+    ~TrackArea() override;
+
+    /** Makes the clips match the Edit. */
+    void refresh();
+
+    /** Places the clips again after scrolling or zooming. */
+    void layOutClips();
+
+    /** Called with the mouse wheel first. Return true to use it. */
+    std::function<bool (const juce::MouseEvent&, const juce::MouseWheelDetails&)> onWheel;
+
+    /** Called with a message if dropped files cannot be used. */
+    std::function<void (const juce::String&)> onImportError;
+
+    void paint (juce::Graphics&) override;
+    void resized() override                                 { layOutClips(); }
+
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void fileDragMove (const juce::StringArray&, int x, int y) override;
+    void fileDragExit (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int x, int y) override;
+
+private:
+    enum class DragType { none, move, trimStart, trimEnd };
+
+    struct Drag
+    {
+        DragType type = DragType::none;
+        tracktion::TimeDuration timeDelta;
+        int trackDelta = 0;
+
+        // How far the selection can go before one of its clips leaves the timeline.
+        tracktion::TimeDuration earliestDelta;
+        juce::Range<int> trackDeltas;
+    };
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
+    ClipComponent* findClipComponent (juce::Component*) const;
+    DragType getDragTypeAt (const ClipComponent&, juce::Point<int>) const;
+    void beginDrag (ClipComponent&, DragType);
+    tracktion::ClipPosition getShownPosition (tracktion::Clip&) const;
+    int getTrackIndexAt (int y) const;
+    void setDropPosition (int trackIndex, int x);
+
+    EditCommands& commands;
+    const TimelineScale& scale;
+
+    juce::OwnedArray<ClipComponent> clips;
+    ClipComponent* grabbed = nullptr;
+    Drag drag;
+    bool selectOnlyOnMouseUp = false;
+
+    int dropTrackIndex = -1, dropX = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackArea)
+};

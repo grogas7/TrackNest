@@ -1,16 +1,17 @@
 #pragma once
 
+#include "EditCommands.h"
 #include "ParameterPanel.h"
 #include "PlaybackSession.h"
 
-/** The track's plugin chain on the left, and the selected plugin's parameters. */
+/** The current track's plugin chain, with the selected plugin's parameters below. */
 class PluginPanel final : public juce::Component,
                           private juce::ChangeListener,
                           private juce::AsyncUpdater,
                           private juce::Timer
 {
 public:
-    explicit PluginPanel (PlaybackSession&);
+    PluginPanel (PlaybackSession&, EditCommands&);
     ~PluginPanel() override;
 
     void paint (juce::Graphics&) override;
@@ -23,6 +24,7 @@ private:
     void handleAsyncUpdate() override;
     void timerCallback() override;
 
+    void trackChanged();
     void refreshChain();
     void refreshScanStatus();
     void showAddMenu();
@@ -30,8 +32,11 @@ private:
     void select (tracktion::ExternalPlugin*);
 
     PlaybackSession& session;
+    EditCommands& commands;
     PluginScanner& scanner;
-    tracktion::LambdaValueTreeAllEventListener trackListener;
+
+    tracktion::AudioTrack::Ptr track;
+    std::unique_ptr<tracktion::LambdaValueTreeAllEventListener> trackListener;
 
     juce::Label title, status, latency;
     juce::TextButton addButton { "Add plugin" }, scanButton { "Rescan" };

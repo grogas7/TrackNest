@@ -37,7 +37,17 @@ PlaybackSession::PlaybackSession()
     engine.getDeviceManager().rescanMidiDeviceList();
 
     edit = te::Edit::createSingleTrackEdit (engine);
-    addTestTone();
+    edit->ensureNumberOfAudioTracks (2);
+
+    // Tracktion refuses to loop over nothing, so start with a region to adjust.
+    edit->getTransport().setLoopRange ({ te::TimePosition(), te::TimeDuration::fromSeconds (4.0) });
+
+    // Builds the playback graph now rather than on the first play. Plugins are then
+    // prepared as they are added, instead of holding up the start of playback.
+    edit->getTransport().ensureContextAllocated();
+
+    // The starting tracks are not something to undo.
+    edit->getUndoManager().clearUndoHistory();
 
     pluginScanner.start (PluginScanner::Scope::newOrChanged);
 }
@@ -90,7 +100,7 @@ void PlaybackSession::togglePlayback()
     logPluginLatency();
 }
 
-juce::Result PlaybackSession::addPlugin (const juce::PluginDescription& description)
+juce::Result PlaybackSession::addPlugin (te::AudioTrack& track, const juce::PluginDescription& description)
 {
     const auto startTime = juce::Time::getMillisecondCounter();
     te::Plugin::Ptr plugin;
@@ -123,11 +133,13 @@ juce::Result PlaybackSession::addPlugin (const juce::PluginDescription& descript
     }
 
     // The track's own volume and level meter stay at the end.
-    auto& chain = getTrack().pluginList;
+    auto& chain = track.pluginList;
     edit->getUndoManager().beginNewTransaction ("Add " + description.name);
     chain.insertPlugin (plugin, chain.getPluginsOfType<te::ExternalPlugin>().size(), nullptr);
+    edit->getUndoManager().beginNewTransaction();
 
-    logMessage ("Loaded " + description.pluginFormatName + " " + description.name + " " + description.version + " in "
+    logMessage ("Loaded " + description.pluginFormatName + " " + description.name + " " + description.version
+                + " on " + track.getName() + " in "
                 + juce::String (juce::Time::getMillisecondCounter() - startTime) + " ms, "
                 + juce::String (external->getNumAutomatableParameters() - 2) + " automatable parameters");
     return juce::Result::ok();
@@ -144,14 +156,12 @@ int PlaybackSession::getPluginLatencySamples() const
 
 void PlaybackSession::logPluginLatency() const
 {
-    const auto* track = te::getAudioTracks (*edit).getFirst();
-    const auto plugins = track->pluginList.getPluginsOfType<te::ExternalPlugin>();
-
-    for (auto* plugin : plugins)
-        if (auto* instance = plugin->getAudioPluginInstance())
-            logMessage ("Plugin latency: " + plugin->getName() + " reports "
-                        + juce::String (instance->getLatencySamples()) + " samples"
-                        + (plugin->isEnabled() ? "" : " (bypassed)"));
+    for (auto* track : te::getAudioTracks (*edit))
+        for (auto* plugin : track->pluginList.getPluginsOfType<te::ExternalPlugin>())
+            if (auto* instance = plugin->getAudioPluginInstance())
+                logMessage ("Plugin latency: " + plugin->getName() + " on " + track->getName() + " reports "
+                            + juce::String (instance->getLatencySamples()) + " samples"
+                            + (plugin->isEnabled() ? "" : " (bypassed)"));
 
     const auto graphSamples = getPluginLatencySamples();
     logMessage ("Delay compensation: playback graph latency is " + juce::String (graphSamples) + " samples");
@@ -162,40 +172,8 @@ void PlaybackSession::logPluginLatency() const
                     + juce::String (device->toMs (device->total() + graphSamples), 2) + " ms)");
 }
 
-void PlaybackSession::addTestTone()
+juce::Result PlaybackSession::getTestTone (juce::File& result) const
 {
-    const auto toneFile = engine.getPropertyStorage().getAppPrefsFolder()
-                                .getChildFile ("test-tone-440Hz.wav");
-
-    if (const auto result = createTestToneIfMissing (toneFile); result.failed())
-    {
-        logMessage ("ERROR: " + result.getErrorMessage());
-        return;
-    }
-
-    const te::AudioFile audioFile (engine, toneFile);
-
-    if (! audioFile.isValid())
-    {
-        logMessage ("ERROR: Tracktion could not read " + toneFile.getFullPathName());
-        return;
-    }
-
-    const te::TimeRange clipRange (te::TimePosition(),
-                                   te::TimeDuration::fromSeconds (audioFile.getLength()));
-
-    if (getTrack().insertWaveClip ("Test tone", toneFile, { clipRange, {} }, false) == nullptr)
-    {
-        logMessage ("ERROR: could not insert the test tone clip");
-        return;
-    }
-
-    // Without a loop the transport would run on in silence after two seconds.
-    auto& transport = edit->getTransport();
-    transport.setLoopRange (clipRange);
-    transport.looping = true;
-
-    logMessage ("Edit ready: " + toneFile.getFullPathName() + ", "
-                + juce::String (audioFile.getLength(), 3) + " s at "
-                + juce::String (audioFile.getSampleRate()) + " Hz");
+    result = engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("test-tone-440Hz.wav");
+    return createTestToneIfMissing (result);
 }

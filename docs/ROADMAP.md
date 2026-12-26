@@ -108,6 +108,8 @@ Done when:
 
 ## M4 — Timeline & Editing UI
 
+Status: done on Windows (2026-12-26). macOS is not verified.
+
 Goal: A working arrangement view.
 
 Tasks:

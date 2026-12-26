@@ -27,8 +27,8 @@ public:
 
     ~PluginWindow() override
     {
-        // Settings changed in the editor only reach the Edit when they are flushed.
-        plugin.edit.flushPluginStateIfNeeded (plugin);
+        // The plugin's settings are not saved to the Edit here: Tracktion would record
+        // that as an undo step, and undoing it would seem to do nothing.
         clearContentComponent();
     }
 

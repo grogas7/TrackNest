@@ -27,21 +27,21 @@ void fillWithNames (juce::ComboBox& box, const juce::StringArray& names, const j
 DevicePanel::DevicePanel (AudioDeviceSettings& s)
     : settings (s)
 {
-    const auto addLabel = [this] (juce::Label& label, const juce::String& text, float height, juce::Colour colour)
+    const auto addLabel = [this] (juce::Label& label, const juce::String& text, juce::FontOptions font, juce::Colour colour)
     {
         label.setText (text, juce::dontSendNotification);
-        label.setFont (juce::FontOptions (height));
+        label.setFont (font);
         label.setColour (juce::Label::textColourId, colour);
         label.setBorderSize ({});
         addAndMakeVisible (label);
     };
 
-    addLabel (title, "Audio device", 16.0f, palette::text);
-    addLabel (latencyTitle, "Round-trip latency", 13.0f, palette::mutedText);
-    addLabel (latencyValue, {}, 28.0f, palette::text);
-    addLabel (latencyDetail, {}, 13.0f, palette::mutedText);
-    addLabel (sharing, {}, 13.0f, palette::mutedText);
-    addLabel (message, {}, 13.0f, palette::warning);
+    addLabel (title, "Audio device", fonts::title(), palette::text);
+    addLabel (latencyTitle, "Round-trip latency", fonts::body(), palette::mutedText);
+    addLabel (latencyValue, {}, fonts::display(), palette::text);
+    addLabel (latencyDetail, {}, fonts::body(), palette::mutedText);
+    addLabel (sharing, {}, fonts::body(), palette::mutedText);
+    addLabel (message, {}, fonts::body(), palette::warning);
     message.setJustificationType (juce::Justification::topLeft);
 
     addRow (mode, "Mode", [this] { changeMode (mode.box.getText()); });
@@ -66,7 +66,7 @@ DevicePanel::~DevicePanel()
 void DevicePanel::addRow (Row& row, const juce::String& name, std::function<void()> onChange)
 {
     row.label.setText (name, juce::dontSendNotification);
-    row.label.setFont (juce::FontOptions (13.0f));
+    row.label.setFont (fonts::body());
     row.label.setColour (juce::Label::textColourId, palette::mutedText);
     row.label.setBorderSize ({});
     addAndMakeVisible (row.label);
@@ -80,13 +80,11 @@ void DevicePanel::addRow (Row& row, const juce::String& name, std::function<void
 void DevicePanel::paint (juce::Graphics& g)
 {
     g.fillAll (palette::panel);
-    g.setColour (palette::outline);
-    g.fillRect (getLocalBounds().removeFromLeft (1));
 }
 
 void DevicePanel::resized()
 {
-    auto area = getLocalBounds().reduced (16, 14);
+    auto area = getLocalBounds().reduced (metrics::padding);
 
     title.setBounds (area.removeFromTop (22));
     area.removeFromTop (10);
@@ -94,7 +92,7 @@ void DevicePanel::resized()
     for (auto* row : { &mode, &output, &input, &sampleRate, &bufferSize })
     {
         row->label.setBounds (area.removeFromTop (18));
-        row->box.setBounds (area.removeFromTop (28));
+        row->box.setBounds (area.removeFromTop (metrics::controlHeight));
         area.removeFromTop (10);
     }
 

@@ -19,8 +19,9 @@ juce::String formatPosition (te::TimePosition position)
 
 } // namespace
 
-TransportBar::TransportBar (te::Edit& e, std::function<void()> togglePlayback)
-    : edit (e)
+TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlayback)
+    : commands (c),
+      edit (c.getEdit())
 {
     playButton.onClick = std::move (togglePlayback);
     stopButton.onClick = [this] { stopOrRewind(); };
@@ -33,22 +34,24 @@ TransportBar::TransportBar (te::Edit& e, std::function<void()> togglePlayback)
         transport.looping = ! transport.looping;
     };
 
+    undoButton.onClick = [this] { commands.undo(); };
+    redoButton.onClick = [this] { commands.redo(); };
+    leftPanelButton.onClick = [this] { if (onToggleLeftPanel != nullptr) onToggleLeftPanel(); };
+    rightPanelButton.onClick = [this] { if (onToggleRightPanel != nullptr) onToggleRightPanel(); };
+
+    playButton.setTooltip ("Play or stop (Space)");
     stopButton.setTooltip ("Stop. Press again to return to the start.");
 
-    for (auto* button : { &playButton, &stopButton, &loopButton })
-    {
-        // Keeps the spacebar with the window rather than the last button clicked.
-        button->setWantsKeyboardFocus (false);
-        button->setMouseClickGrabsKeyboardFocus (false);
+    for (auto* button : { &playButton, &stopButton, &loopButton, &undoButton, &redoButton,
+                          &leftPanelButton, &rightPanelButton })
         addAndMakeVisible (button);
-    }
 
-    // Monospaced, so the digits do not jitter as they change.
-    positionLabel.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 26.0f, juce::Font::plain));
+    positionLabel.setFont (fonts::digits());
     positionLabel.setJustificationType (juce::Justification::centred);
     positionLabel.setTitle ("Position");
     addAndMakeVisible (positionLabel);
 
+    tempoLabel.setFont (fonts::body());
     tempoLabel.setColour (juce::Label::textColourId, palette::mutedText);
     tempoLabel.setJustificationType (juce::Justification::centredLeft);
     tempoLabel.setTitle ("Tempo");
@@ -56,6 +59,12 @@ TransportBar::TransportBar (te::Edit& e, std::function<void()> togglePlayback)
 
     timerCallback();
     startTimerHz (30);
+}
+
+void TransportBar::setPanelsShown (bool left, bool right)
+{
+    leftPanelButton.setToggleState (left, juce::dontSendNotification);
+    rightPanelButton.setToggleState (right, juce::dontSendNotification);
 }
 
 void TransportBar::paint (juce::Graphics& g)
@@ -67,18 +76,25 @@ void TransportBar::paint (juce::Graphics& g)
 
 void TransportBar::resized()
 {
-    auto area = getLocalBounds().reduced (12, 10);
+    constexpr int buttonWidth = 40;
+    auto area = getLocalBounds().reduced (metrics::padding, 9);
 
-    for (auto* button : { &playButton, &stopButton, &loopButton })
+    const auto placeFromLeft = [&area] (juce::Component& component, int width, int gapAfter)
     {
-        button->setBounds (area.removeFromLeft (72));
-        area.removeFromLeft (8);
-    }
+        component.setBounds (area.removeFromLeft (width));
+        area.removeFromLeft (gapAfter);
+    };
 
-    area.removeFromLeft (12);
-    positionLabel.setBounds (area.removeFromLeft (170));
-    area.removeFromLeft (12);
-    tempoLabel.setBounds (area.removeFromLeft (110));
+    placeFromLeft (leftPanelButton, buttonWidth, 20);
+    placeFromLeft (playButton, buttonWidth, 6);
+    placeFromLeft (stopButton, buttonWidth, 6);
+    placeFromLeft (loopButton, buttonWidth, 14);
+    placeFromLeft (positionLabel, 170, 10);
+    placeFromLeft (tempoLabel, 90, 10);
+    placeFromLeft (undoButton, buttonWidth, 6);
+    placeFromLeft (redoButton, buttonWidth, 0);
+
+    rightPanelButton.setBounds (area.removeFromRight (buttonWidth));
 }
 
 // Everything shown is read back from the Edit, so the bar cannot disagree with it
@@ -89,6 +105,8 @@ void TransportBar::timerCallback()
 
     playButton.setToggleState (transport.isPlaying(), juce::dontSendNotification);
     loopButton.setToggleState (transport.looping, juce::dontSendNotification);
+    undoButton.setEnabled (commands.canUndo());
+    redoButton.setEnabled (commands.canRedo());
     positionLabel.setText (formatPosition (transport.getPosition()), juce::dontSendNotification);
     tempoLabel.setText (juce::String (edit.tempoSequence.getTempo (0)->getBpm(), 1) + " BPM", juce::dontSendNotification);
 }

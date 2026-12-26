@@ -7,7 +7,7 @@
 
 #include <memory>
 
-/** Owns the engine and one Edit that loops a generated test tone.
+/** Owns the engine and the Edit, which starts with two empty tracks.
 
     Message thread only. Nothing here runs on the audio thread: the transport and
     Edit are Tracktion's, and Tracktion passes changes to its audio callback.
@@ -24,20 +24,21 @@ public:
     /** Loads a plugin and puts it at the end of the track's chain. If it fails to
         load, the track is left alone. Blocks while the plugin starts up.
     */
-    juce::Result addPlugin (const juce::PluginDescription&);
+    juce::Result addPlugin (tracktion::AudioTrack&, const juce::PluginDescription&);
+
+    /** A 440 Hz WAV for quick checks, written the first time it is asked for. */
+    juce::Result getTestTone (juce::File& result) const;
 
     /** The delay the plugins add, which Tracktion compensates for between tracks. */
     int getPluginLatencySamples() const;
     void logPluginLatency() const;
 
     tracktion::Edit& getEdit()                  { return *edit; }
-    tracktion::AudioTrack& getTrack()           { return *tracktion::getAudioTracks (*edit).getFirst(); }
     AudioDeviceSettings& getAudioDevice()       { return audioDevice; }
     PluginScanner& getPluginScanner()           { return pluginScanner; }
 
 private:
     void leaveWindowsSynthClosed();
-    void addTestTone();
 
     // The others refer to the engine, so it must be declared first.
     tracktion::Engine engine;

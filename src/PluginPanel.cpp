@@ -7,8 +7,8 @@ namespace te = tracktion;
 namespace
 {
 
-constexpr int kChainWidth = 250;
 constexpr int kStripHeight = 66;
+constexpr int kStripGap = 6;
 
 // Keeps the spacebar with the window rather than the last button clicked.
 void keepFocusAway (juce::Button& button)
@@ -28,23 +28,15 @@ public:
         : panel (p), plugin (&e)
     {
         name.setText (plugin->getName(), juce::dontSendNotification);
-        name.setFont (juce::FontOptions (14.0f));
+        name.setFont (fonts::body());
         name.setInterceptsMouseClicks (false, false);
         addAndMakeVisible (name);
 
         editorButton.onClick = [this] { plugin->showWindowExplicitly(); };
-        bypassButton.onClick = [this]
-        {
-            plugin->edit.getUndoManager().beginNewTransaction ("Bypass " + plugin->getName());
-            plugin->setEnabled (! plugin->isEnabled());
-        };
-        removeButton.onClick = [this]
-        {
-            plugin->edit.getUndoManager().beginNewTransaction ("Remove " + plugin->getName());
+        bypassButton.onClick = [this] { panel.commands.setPluginBypassed (*plugin, plugin->isEnabled()); };
 
-            // This strip goes when the chain updates, which happens later.
-            plugin->deleteFromParent();
-        };
+        // This strip goes when the chain updates, which happens later.
+        removeButton.onClick = [this] { panel.commands.removePlugin (*plugin); };
 
         for (auto* button : { &editorButton, &bypassButton, &removeButton })
         {
@@ -101,13 +93,12 @@ private:
 };
 
 //==============================================================================
-PluginPanel::PluginPanel (PlaybackSession& s)
+PluginPanel::PluginPanel (PlaybackSession& s, EditCommands& c)
     : session (s),
-      scanner (s.getPluginScanner()),
-      trackListener (s.getTrack().state, [this] { triggerAsyncUpdate(); })
+      commands (c),
+      scanner (s.getPluginScanner())
 {
-    title.setText ("Plugins", juce::dontSendNotification);
-    title.setFont (juce::FontOptions (16.0f));
+    title.setFont (fonts::title());
 
     for (auto* label : { &title, &status, &latency })
     {
@@ -117,7 +108,7 @@ PluginPanel::PluginPanel (PlaybackSession& s)
 
     for (auto* label : { &status, &latency })
     {
-        label->setFont (juce::FontOptions (13.0f));
+        label->setFont (fonts::body());
         label->setColour (juce::Label::textColourId, palette::mutedText);
         label->setJustificationType (juce::Justification::topLeft);
     }
@@ -142,13 +133,15 @@ PluginPanel::PluginPanel (PlaybackSession& s)
     addAndMakeVisible (parameterPanel);
 
     scanner.addChangeListener (this);
-    refreshChain();
-    refreshScanStatus();
+    commands.addChangeListener (this);
+    trackChanged();
+    timerCallback();
     startTimerHz (4);
 }
 
 PluginPanel::~PluginPanel()
 {
+    commands.removeChangeListener (this);
     scanner.removeChangeListener (this);
 }
 
@@ -156,40 +149,58 @@ PluginPanel::~PluginPanel()
 void PluginPanel::paint (juce::Graphics& g)
 {
     g.fillAll (palette::panel);
-    g.setColour (palette::outline);
-    g.fillRect (getLocalBounds().removeFromTop (1));
-    g.fillRect (kChainWidth, 0, 1, getHeight());
 }
 
 void PluginPanel::resized()
 {
     auto area = getLocalBounds();
-    auto chain = area.removeFromLeft (kChainWidth).reduced (14, 12);
-
-    parameterPanel.setBounds (area.withTrimmedLeft (1).withTrimmedTop (1));
+    auto chain = area.reduced (metrics::padding, 12);
 
     title.setBounds (chain.removeFromTop (22));
-    chain.removeFromTop (8);
+    chain.removeFromTop (metrics::gap);
 
-    auto buttons = chain.removeFromTop (28);
+    auto buttons = chain.removeFromTop (metrics::controlHeight);
     addButton.setBounds (buttons.removeFromLeft (buttons.getWidth() * 3 / 5));
-    scanButton.setBounds (buttons.withTrimmedLeft (8));
-    chain.removeFromTop (8);
+    scanButton.setBounds (buttons.withTrimmedLeft (metrics::gap));
+    chain.removeFromTop (metrics::gap);
 
     status.setBounds (chain.removeFromTop (34));
-    latency.setBounds (chain.removeFromBottom (36));
 
     for (auto* strip : strips)
     {
         strip->setBounds (chain.removeFromTop (kStripHeight));
-        chain.removeFromTop (6);
+        chain.removeFromTop (kStripGap);
     }
+
+    latency.setBounds (chain.removeFromTop (36));
+
+    // Whatever the chain leaves over.
+    parameterPanel.setBounds (area.withTop (juce::jmin (chain.getY(), area.getBottom())));
 }
 
 //==============================================================================
-void PluginPanel::changeListenerCallback (juce::ChangeBroadcaster*)
+void PluginPanel::changeListenerCallback (juce::ChangeBroadcaster* source)
 {
-    refreshScanStatus();
+    if (source == &scanner)
+        refreshScanStatus();
+    else
+        trackChanged();
+}
+
+void PluginPanel::trackChanged()
+{
+    auto* current = commands.getCurrentTrack();
+
+    if (track.get() != current)
+    {
+        trackListener.reset();
+        track = current;
+
+        if (track != nullptr)
+            trackListener = std::make_unique<te::LambdaValueTreeAllEventListener> (track->state, [this] { triggerAsyncUpdate(); });
+    }
+
+    refreshChain();
 }
 
 // The Edit announces a change part-way through making it, so wait until it is done.
@@ -202,6 +213,10 @@ void PluginPanel::timerCallback()
 {
     // The scan thread ends just after its last message.
     refreshScanStatus();
+
+    // An unnamed track is called after its place in the list, so its name can change
+    // when another track comes or goes.
+    title.setText (track != nullptr ? "Plugins on " + track->getName() : "No track", juce::dontSendNotification);
 
     const auto pluginSamples = session.getPluginLatencySamples();
     const auto device = session.getAudioDevice().getLatency();
@@ -225,7 +240,10 @@ void PluginPanel::timerCallback()
 
 void PluginPanel::refreshChain()
 {
-    const auto plugins = session.getTrack().pluginList.getPluginsOfType<te::ExternalPlugin>();
+    addButton.setEnabled (track != nullptr);
+
+    const auto plugins = track != nullptr ? track->pluginList.getPluginsOfType<te::ExternalPlugin>()
+                                          : juce::Array<te::ExternalPlugin*>();
 
     const auto isUnchanged = [&]
     {
@@ -327,10 +345,10 @@ void PluginPanel::addPlugin (const juce::PluginDescription& description)
     // message appear first.
     juce::Timer::callAfterDelay (60, [safeThis = juce::Component::SafePointer (this), description]
     {
-        if (safeThis == nullptr)
+        if (safeThis == nullptr || safeThis->track == nullptr)
             return;
 
-        const auto result = safeThis->session.addPlugin (description);
+        const auto result = safeThis->session.addPlugin (*safeThis->track, description);
         safeThis->status.setColour (juce::Label::textColourId, result.wasOk() ? palette::mutedText : palette::warning);
         safeThis->status.setText (result.wasOk() ? "Added " + description.name : result.getErrorMessage(),
                                   juce::dontSendNotification);

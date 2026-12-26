@@ -39,8 +39,11 @@ juce_add_gui_app(DAW
 set(DAW_SOURCES
     src/main.cpp
     src/AudioDeviceSettings.cpp
+    src/ClipComponent.cpp
     src/DarkLookAndFeel.cpp
     src/DevicePanel.cpp
+    src/EditCommands.cpp
+    src/Icons.cpp
     src/MainComponent.cpp
     src/NativeTitleBar.cpp
     src/ParameterPanel.cpp
@@ -49,8 +52,22 @@ set(DAW_SOURCES
     src/PluginScanner.cpp
     src/PluginWindow.cpp
     src/TestTone.cpp
-    src/TrackView.cpp
+    src/TimeRuler.cpp
+    src/TimelineView.cpp
+    src/TrackArea.cpp
+    src/TrackHeader.cpp
     src/TransportBar.cpp)
+
+# The tests are part of the debug app, so that JUCE and Tracktion, which take minutes
+# to compile, do not have to be built a second time for a test program.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    list(APPEND DAW_SOURCES
+        tests/EditCommandsTests.cpp
+        tests/TestRunner.cpp
+        tests/TimelineMouseTests.cpp)
+    target_compile_definitions(DAW PRIVATE DAW_INCLUDE_TESTS=1)
+    add_test(NAME UnitTests COMMAND DAW --run-tests)
+endif()
 
 target_sources(DAW PRIVATE ${DAW_SOURCES})
 

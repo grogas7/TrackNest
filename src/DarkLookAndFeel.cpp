@@ -8,6 +8,11 @@ DarkLookAndFeel::DarkLookAndFeel()
     setColour (juce::TextButton::buttonOnColourId, palette::accent);
     setColour (juce::TextButton::textColourOnId, palette::onAccent);
 
+    setColour (juce::TabbedComponent::outlineColourId, palette::outline);
+    setColour (juce::TabbedComponent::backgroundColourId, palette::panel);
+    setColour (juce::TabbedButtonBar::frontTextColourId, palette::text);
+    setColour (juce::TabbedButtonBar::tabTextColourId, palette::mutedText);
+
     // The scheme draws a slider's thumb in the same grey as its track.
     setColour (juce::Slider::thumbColourId, palette::accent);
     setColour (juce::Slider::trackColourId, palette::accent);
