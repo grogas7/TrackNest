@@ -1,6 +1,9 @@
 #include "MainComponent.h"
 
 #include "DarkLookAndFeel.h"
+#include "MissingAudio.h"
+#include "NativeTitleBar.h"
+#include "PreferencesPanel.h"
 
 namespace
 {
@@ -10,7 +13,14 @@ constexpr int kTransportHeight = 52;
 
 enum CommandIDs
 {
-    importAudio = 1,
+    newProject = 1,
+    openProject,
+    saveProject,
+    saveProjectAs,
+    findMissingAudio,
+    editPreferences,
+    quitApp,
+    importAudio,
     insertTone,
     undoEdit,
     redoEdit,
@@ -38,16 +48,19 @@ enum CommandIDs
 
 } // namespace
 
-MainComponent::MainComponent (PlaybackSession& s)
+MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, const View& view)
     : session (s),
-      commands (s.getEdit()),
+      projects (p),
+      preferences (prefs),
+      commands (s.getCommands()),
       transportBar (commands, [this] { session.togglePlayback(); }, [this] { toggleRecording(); }),
       timeline (commands),
       pluginPanel (s, commands),
       devicePanel (s.getAudioDevice()),
       mixer (commands),
       pianoRoll (commands),
-      keyboard (commands)
+      keyboard (commands),
+      panelSizes (view.sizes)
 {
     commandManager.registerAllCommandsForTarget (this);
 
@@ -96,7 +109,9 @@ MainComponent::MainComponent (PlaybackSession& s)
     for (auto* divider : { &leftDivider, &rightDivider, &bottomDivider })
         addAndMakeVisible (divider);
 
-    setPanelsShown ({});
+    inspector.setCurrentTabIndex (view.inspectorTab);
+    bottomPanel.setCurrentTabIndex (view.bottomTab);
+    setPanelsShown (view.panels);
 
     // Opaque and filled below, so nothing behind the window can ever show through.
     setOpaque (true);
@@ -155,24 +170,23 @@ void MainComponent::resized()
 
 void MainComponent::setPanelsShown (ShownPanels panels)
 {
-    const auto setItem = [] (juce::StretchableLayoutManager& layout, int index, bool wasShown, bool isShown,
+    // Keep the sizes the user gave them.
+    storePanelSizes();
+
+    const auto setItem = [] (juce::StretchableLayoutManager& layout, int index, bool isShown,
                              double smallest, double largest, double preferred)
     {
-        // Keep the size the user gave it.
-        if (const auto current = layout.getItemCurrentAbsoluteSize (index); wasShown && current > 0)
-            preferred = current;
-
         layout.setItemLayout (index, isShown ? smallest : 0, isShown ? largest : 0, isShown ? preferred : 0);
     };
 
     constexpr auto divider = (double) metrics::splitterWidth;
 
-    setItem (columns, 0, shown.left, panels.left, 120, 400, 170);
-    setItem (columns, 1, shown.left, panels.left, divider, divider, divider);
-    setItem (columns, 3, shown.right, panels.right, divider, divider, divider);
-    setItem (columns, 4, shown.right, panels.right, 260, 600, 320);
-    setItem (rows, 1, shown.bottom, panels.bottom, divider, divider, divider);
-    setItem (rows, 2, shown.bottom, panels.bottom, 280, 700, 420);
+    setItem (columns, 0, panels.left, 120, 400, panelSizes[0]);
+    setItem (columns, 1, panels.left, divider, divider, divider);
+    setItem (columns, 3, panels.right, divider, divider, divider);
+    setItem (columns, 4, panels.right, 260, 600, panelSizes[1]);
+    setItem (rows, 1, panels.bottom, divider, divider, divider);
+    setItem (rows, 2, panels.bottom, 280, 700, panelSizes[2]);
 
     shown = panels;
     browserPlaceholder.setVisible (panels.left);
@@ -184,6 +198,35 @@ void MainComponent::setPanelsShown (ShownPanels panels)
 
     transportBar.setPanelsShown (panels.left, panels.right, panels.bottom);
     resized();
+}
+
+void MainComponent::storePanelSizes()
+{
+    const auto store = [] (const juce::StretchableLayoutManager& layout, int index, bool isShown, double& size)
+    {
+        if (const auto current = layout.getItemCurrentAbsoluteSize (index); isShown && current > 0)
+            size = current;
+    };
+
+    store (columns, 0, shown.left, panelSizes[0]);
+    store (columns, 4, shown.right, panelSizes[1]);
+    store (rows, 2, shown.bottom, panelSizes[2]);
+}
+
+MainComponent::View MainComponent::getView() const
+{
+    View view;
+    view.panels = shown;
+    view.sizes = panelSizes;
+
+    // Hidden panels keep the size they had, and the shown ones may have been dragged since.
+    if (shown.left)     view.sizes[0] = browserPlaceholder.getWidth();
+    if (shown.right)    view.sizes[1] = inspector.getWidth();
+    if (shown.bottom)   view.sizes[2] = bottomPanel.getHeight();
+
+    view.inspectorTab = inspector.getCurrentTabIndex();
+    view.bottomTab = bottomPanel.getCurrentTabIndex();
+    return view;
 }
 
 void MainComponent::showPlugins()
@@ -222,7 +265,8 @@ void MainComponent::toggleRecording()
 //==============================================================================
 void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
 {
-    ids.addArray ({ importAudio, insertTone, undoEdit, redoEdit, cutClips, copyClips, pasteClips,
+    ids.addArray ({ newProject, openProject, saveProject, saveProjectAs, findMissingAudio, editPreferences, quitApp,
+                    importAudio, insertTone, undoEdit, redoEdit, cutClips, copyClips, pasteClips,
                     duplicateClips, splitClips, deleteClips, addTrack, addReturnTrack, removeTrack, togglePlay,
                     returnToStart, zoomIn, zoomOut, toggleBrowser, toggleInspector, toggleMixer, togglePianoRoll, toggleKeyboard,
                     insertMidiClip, toggleRecord });
@@ -245,6 +289,13 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
 
     switch (id)
     {
+        case newProject:        describe ("New project", "File", true);                         info.addDefaultKeypress ('n', ctrl); break;
+        case openProject:       describe ("Open...", "File", true);                             info.addDefaultKeypress ('o', ctrl); break;
+        case saveProject:       describe ("Save", "File", true);                                info.addDefaultKeypress ('s', ctrl); break;
+        case saveProjectAs:     describe ("Save as...", "File", true);                          info.addDefaultKeypress ('s', ctrlShift); break;
+        case findMissingAudio:  describe ("Find missing audio...", "File", ! missingAudio::find (commands.getEdit()).isEmpty()); break;
+        case editPreferences:   describe ("Preferences...", "File", true);                      info.addDefaultKeypress (',', ctrl); break;
+        case quitApp:           describe ("Quit", "File", true);                                info.addDefaultKeypress ('q', ctrl); break;
         case importAudio:       describe ("Import audio...", "File", true);                     info.addDefaultKeypress ('i', ctrl); break;
         case insertTone:        describe ("Insert test tone", "File", true);                    break;
 
@@ -288,6 +339,13 @@ bool MainComponent::perform (const InvocationInfo& info)
 {
     switch (info.commandID)
     {
+        case newProject:        projects.createNew(); break;
+        case openProject:       projects.open(); break;
+        case saveProject:       projects.save(); break;
+        case saveProjectAs:     projects.saveAs(); break;
+        case findMissingAudio:  projects.locateMissingAudio(); break;
+        case editPreferences:   showPreferences(); break;
+        case quitApp:           juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
         case importAudio:       chooseFilesToImport(); break;
         case insertTone:        insertTestTone(); break;
         case undoEdit:          commands.undo(); break;
@@ -351,7 +409,12 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
 
     switch (index)
     {
-        case 0:     addItems ({ importAudio, insertTone }); break;
+        case 0:
+            addItems ({ newProject, openProject });
+            menu.addSubMenu ("Open recent", createRecentProjectsMenu());
+            addItems ({ 0, saveProject, saveProjectAs, 0, importAudio, insertTone, findMissingAudio, 0, editPreferences, 0, quitApp });
+            break;
+
         case 1:     addItems ({ undoEdit, redoEdit, 0, cutClips, copyClips, pasteClips, duplicateClips, 0, splitClips, deleteClips }); break;
         case 2:     addItems ({ addTrack, addReturnTrack, removeTrack, 0, insertMidiClip, toggleRecord }); break;
         case 3:     addItems ({ zoomIn, zoomOut, 0, toggleBrowser, toggleInspector, 0, toggleMixer, togglePianoRoll, toggleKeyboard }); break;
@@ -359,6 +422,37 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     }
 
     return menu;
+}
+
+juce::PopupMenu MainComponent::createRecentProjectsMenu()
+{
+    juce::PopupMenu menu;
+    const auto files = preferences.getRecentProjects();
+
+    if (files.isEmpty())
+        menu.addItem (-1, "None yet", false);
+
+    // This component may be gone by the time a project opens, but these are not part of it.
+    for (const auto& file : files)
+        menu.addItem (file.getFileNameWithoutExtension() + "   (" + file.getParentDirectory().getFullPathName() + ")",
+                      [&p = projects, file] { p.open (file); });
+
+    menu.addSeparator();
+    menu.addItem ("Clear this list", ! files.isEmpty(), false, [&p = preferences] { p.clearRecentProjects(); });
+    return menu;
+}
+
+void MainComponent::showPreferences()
+{
+    juce::DialogWindow::LaunchOptions options;
+    options.dialogTitle = "Preferences";
+    options.dialogBackgroundColour = palette::panel;
+    options.content.setOwned (new PreferencesPanel (preferences, session.getPluginScanner()));
+    options.componentToCentreAround = this;
+    options.resizable = false;
+
+    if (auto* peer = options.launchAsync()->getPeer())
+        useDarkTitleBar (peer->getNativeHandle());
 }
 
 //==============================================================================

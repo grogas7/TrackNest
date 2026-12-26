@@ -48,7 +48,7 @@ void TrackArea::refresh()
                                                 [clip] (auto* component) { return &component->getClip() == clip; });
 
             if (existing != previous.end())
-                clips.add (previous.removeAndReturn ((int) std::distance (previous.begin(), existing)));
+                clips.add (previous.removeAndReturn ((int) std::distance (previous.begin(), existing)))->refreshSource();
             else
             {
                 auto* component = clips.add (new ClipComponent (*clip, scale));

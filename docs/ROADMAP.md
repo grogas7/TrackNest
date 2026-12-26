@@ -175,13 +175,19 @@ Done when:
 
 ## M6 — Project Persistence
 
+Status: done on Windows (2026-12-27). macOS is not verified.
+
 Goal: Save, reopen, and resume projects.
 
 Tasks:
 
 - Save/load `Edit` via Tracktion's native XML format.
 
-- Copy or move recordings into the project's folder.
+- Copy recordings into the project's folder.
+
+- Report missing audio and plugins, and find moved audio again.
+
+- Autosave, and recovery after a crash.
 
 - Recent files, app preferences, keyboard shortcuts.
 

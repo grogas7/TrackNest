@@ -11,9 +11,10 @@ namespace
 class PluginWindow final : public juce::DocumentWindow
 {
 public:
-    explicit PluginWindow (te::Plugin& p)
+    PluginWindow (te::Plugin& p, PluginWindowProvider& w)
         : DocumentWindow (p.getName(), palette::background, DocumentWindow::closeButton),
-          plugin (p)
+          plugin (p),
+          provider (w)
     {
         setUsingNativeTitleBar (true);
 
@@ -53,6 +54,13 @@ public:
         plugin.windowState->closeWindowExplicitly();
     }
 
+    // Only gets here if the plugin did not take the key, for example to type in a text box.
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        return (provider.shortcuts != nullptr && provider.shortcuts->keyPressed (key, this))
+            || DocumentWindow::keyPressed (key);
+    }
+
     void moved() override
     {
         DocumentWindow::moved();
@@ -63,6 +71,7 @@ public:
 
 private:
     te::Plugin& plugin;
+    PluginWindowProvider& provider;
     bool isPositioned = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginWindow)
@@ -77,7 +86,7 @@ std::unique_ptr<juce::Component> PluginWindowProvider::createPluginWindow (te::P
     if (pluginState == nullptr)
         return {};
 
-    auto window = std::make_unique<PluginWindow> (pluginState->plugin);
+    auto window = std::make_unique<PluginWindow> (pluginState->plugin, *this);
 
     if (! window->hasEditor())
         return {};

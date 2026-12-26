@@ -4,6 +4,21 @@ namespace te = tracktion;
 
 juce::File HostBehaviour::getRecordingsFolder (te::Engine& engine)
 {
+    if (auto* behaviour = dynamic_cast<HostBehaviour*> (&engine.getEngineBehaviour()))
+        if (behaviour->recordingsFolder != juce::File())
+            return behaviour->recordingsFolder;
+
+    return getUnsavedRecordingsFolder (engine);
+}
+
+void HostBehaviour::setRecordingsFolder (te::Engine& engine, const juce::File& folder)
+{
+    if (auto* behaviour = dynamic_cast<HostBehaviour*> (&engine.getEngineBehaviour()))
+        behaviour->recordingsFolder = folder;
+}
+
+juce::File HostBehaviour::getUnsavedRecordingsFolder (te::Engine& engine)
+{
     return engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("Recordings");
 }
 

@@ -1,6 +1,7 @@
 #include "ClipComponent.h"
 
 #include "DarkLookAndFeel.h"
+#include "MissingAudio.h"
 
 namespace te = tracktion;
 
@@ -17,10 +18,26 @@ ClipComponent::ClipComponent (te::Clip& c, const TimelineScale& s)
       scale (s),
       shownPosition (c.getPosition())
 {
-    if (auto* audioClip = dynamic_cast<te::AudioClipBase*> (&c))
-        thumbnail = std::make_unique<te::SmartThumbnail> (c.edit.engine, audioClip->getAudioFile(), *this, &c.edit);
+    refreshSource();
+}
 
-    setTitle (c.getName());
+void ClipComponent::refreshSource()
+{
+    isOffline = missingAudio::isMissing (*clip);
+
+    if (auto* audioClip = dynamic_cast<te::AudioClipBase*> (clip.get()))
+    {
+        const auto audioFile = audioClip->getAudioFile();
+
+        if (thumbnail == nullptr || shownFile != audioFile.getFile())
+        {
+            thumbnail = std::make_unique<te::SmartThumbnail> (clip->edit.engine, audioFile, *this, &clip->edit);
+            shownFile = audioFile.getFile();
+            repaint();
+        }
+    }
+
+    setTitle (clip->getName() + (isOffline ? " (audio missing)" : ""));
 }
 
 void ClipComponent::setShownPosition (te::ClipPosition position)
@@ -42,7 +59,8 @@ void ClipComponent::setAppearance (bool nowSelected, bool nowSilent)
 void ClipComponent::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-    const auto colour = isSilent ? palette::accent.withSaturation (0.1f).darker (0.4f) : palette::accent;
+    const auto colour = isOffline ? palette::warning.darker (0.3f)
+                       : isSilent ? palette::accent.withSaturation (0.1f).darker (0.4f) : palette::accent;
 
     g.setColour (colour.darker (1.1f));
     g.fillRoundedRectangle (bounds, metrics::cornerSize);
@@ -52,6 +70,8 @@ void ClipComponent::paint (juce::Graphics& g)
 
     if (auto* midiClip = dynamic_cast<te::MidiClip*> (clip.get()))
         drawNotes (g, area.reduced (0, 4), *midiClip);
+    else if (isOffline)
+        drawMissing (g, area.reduced (6, 2));
     else
         drawWaveform (g, area.reduced (0, 2));
 
@@ -70,6 +90,13 @@ void ClipComponent::paint (juce::Graphics& g)
 
     g.setColour (isSelected ? palette::text : palette::background);
     g.drawRoundedRectangle (bounds, metrics::cornerSize, isSelected ? 1.5f : 1.0f);
+}
+
+void ClipComponent::drawMissing (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    g.setColour (palette::text);
+    g.setFont (fonts::caption());
+    g.drawFittedText ("Audio missing: " + clip->getSourceFileReference().getFile().getFileName(), area, juce::Justification::centredLeft, 2);
 }
 
 void ClipComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<int> area)

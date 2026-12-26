@@ -20,6 +20,13 @@ namespace pluginChain
     /** The plugin's own parameters, without the dry and wet levels Tracktion adds. */
     juce::Array<tracktion::AutomatableParameter*> getParameters (tracktion::Plugin&);
 
+    /** Writes a plugin's settings to the Edit, which only has them from when it was last done.
+
+        Tracktion can do this too, but records it as an undo step of its own. That would look
+        like an undo that does nothing, and wipe out whatever could be redone.
+    */
+    void storeSettings (tracktion::Plugin&);
+
     /** Where in the list a new one goes: an instrument first, an effect last. */
     int getInsertIndex (tracktion::AudioTrack&, bool isInstrument);
 }

@@ -41,8 +41,10 @@ set(DAW_SOURCES
     src/AudioDeviceSettings.cpp
     src/AudioInputControl.cpp
     src/AudioInputs.cpp
+    src/Autosave.cpp
     src/Automation.cpp
     src/AutomationLane.cpp
+    src/ChangeTracker.cpp
     src/ChannelStrip.cpp
     src/ClipComponent.cpp
     src/DarkLookAndFeel.cpp
@@ -55,6 +57,7 @@ set(DAW_SOURCES
     src/LevelMeter.cpp
     src/MainComponent.cpp
     src/MidiInputs.cpp
+    src/MissingAudio.cpp
     src/MixerPanel.cpp
     src/NativeTitleBar.cpp
     src/NoteGrid.cpp
@@ -66,6 +69,10 @@ set(DAW_SOURCES
     src/PluginPanel.cpp
     src/PluginScanner.cpp
     src/PluginWindow.cpp
+    src/Preferences.cpp
+    src/PreferencesPanel.cpp
+    src/ProjectCommands.cpp
+    src/ProjectFile.cpp
     src/Recorder.cpp
     src/Routing.cpp
     src/SendList.cpp
@@ -86,6 +93,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         tests/EditCommandsTests.cpp
         tests/MidiTests.cpp
         tests/MixerTests.cpp
+        tests/ProjectTests.cpp
         tests/RoutingTests.cpp
         tests/TestRunner.cpp
         tests/TimelineMouseTests.cpp)

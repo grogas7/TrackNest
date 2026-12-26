@@ -37,6 +37,9 @@ public:
     */
     void beginParameterChange (tracktion::AutomatableParameter&);
 
+    /** Called by that, as such changes are not always in the undo history. */
+    std::function<void()> onParameterChange;
+
     //==============================================================================
     /** The track that imports, pastes and plugins go to. Null if there are none. */
     tracktion::AudioTrack* getCurrentTrack() const;
@@ -126,7 +129,6 @@ private:
     tracktion::AudioTrack* insertTrackAtEnd();
     void undoOrRedo (const std::function<void()>&);
     void selectClips (const juce::Array<tracktion::EditItemID>&);
-    static void storePluginState (tracktion::Plugin&);
 
     tracktion::Edit& edit;
     tracktion::SelectionManager selection;

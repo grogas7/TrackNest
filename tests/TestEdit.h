@@ -2,6 +2,7 @@
 
 #include "../src/EditCommands.h"
 #include "../src/HostBehaviour.h"
+#include "../src/ProjectFile.h"
 #include "../src/TestTone.h"
 
 /** An Edit with two empty tracks. It opens no audio device, and keeps its files in a
@@ -46,8 +47,27 @@ class TestEdit final
 
 public:
     TestEdit()
+        : TestEdit ([] (tracktion::Engine& e) { return projectFile::createNew (e); })
     {
-        edit->ensureNumberOfAudioTracks (2);
+    }
+
+    /** Opens a project in an engine of its own, as starting the app again would. */
+    explicit TestEdit (const juce::File& project)
+        : TestEdit ([&project] (tracktion::Engine& e) -> std::unique_ptr<tracktion::Edit>
+          {
+              projectFile::Contents contents;
+
+              if (projectFile::read (project, contents).failed())
+                  return {};
+
+              return projectFile::createEdit (e, contents);
+          })
+    {
+    }
+
+    explicit TestEdit (const std::function<std::unique_ptr<tracktion::Edit> (tracktion::Engine&)>& create)
+        : edit (create (engine))
+    {
         edit->getUndoManager().clearUndoHistory();
         createTestToneIfMissing (tone);
     }
@@ -114,6 +134,6 @@ public:
     juce::File tone { folder.getChildFile ("tone.wav") };
 
     tracktion::Engine engine { std::make_unique<Storage> (folder), std::make_unique<UI>(), std::make_unique<Behaviour>() };
-    std::unique_ptr<tracktion::Edit> edit { tracktion::Edit::createSingleTrackEdit (engine) };
+    std::unique_ptr<tracktion::Edit> edit;
     EditCommands commands { *edit };
 };

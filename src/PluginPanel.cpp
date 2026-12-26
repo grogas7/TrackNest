@@ -45,9 +45,6 @@ public:
             addAndMakeVisible (button);
         }
 
-        auto* external = dynamic_cast<te::ExternalPlugin*> (plugin.get());
-        auto* instance = external != nullptr ? external->getAudioPluginInstance() : nullptr;
-        editorButton.setEnabled (instance != nullptr && instance->hasEditor());
         refresh();
     }
 
@@ -55,10 +52,19 @@ public:
 
     void refresh()
     {
+        auto* external = dynamic_cast<te::ExternalPlugin*> (plugin.get());
+        auto* instance = external != nullptr ? external->getAudioPluginInstance() : nullptr;
+        editorButton.setEnabled (instance != nullptr && instance->hasEditor());
+        isMissing = external != nullptr && external->isMissing();
+
         bypassButton.setToggleState (! plugin->isEnabled(), juce::dontSendNotification);
-        name.setColour (juce::Label::textColourId, plugin->isEnabled() ? palette::text : palette::mutedText);
+        name.setText (plugin->getName() + (isMissing ? " (not found)" : ""), juce::dontSendNotification);
+        name.setColour (juce::Label::textColourId, isMissing ? palette::warning : plugin->isEnabled() ? palette::text : palette::mutedText);
         repaint();
     }
+
+    /** Whether the plugin has been loaded since the last refresh(), or the reverse. */
+    bool isOutOfDate() const            { return isMissing != plugin->isMissing(); }
 
     void paint (juce::Graphics& g) override
     {
@@ -89,6 +95,7 @@ private:
     PluginPanel& panel;
     te::Plugin::Ptr plugin;
     juce::Label name;
+    bool isMissing = false;
     juce::TextButton editorButton { "Editor" }, bypassButton { "Bypass" }, removeButton { "Remove" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Strip)
@@ -216,6 +223,18 @@ void PluginPanel::timerCallback()
 {
     // The scan thread ends just after its last message.
     refreshScanStatus();
+
+    // A project's plugins can turn up later, when a scan finds them.
+    for (auto* strip : strips)
+    {
+        if (strip->isOutOfDate())
+        {
+            strip->refresh();
+
+            if (&strip->getPlugin() == selected)
+                parameterPanel.setPlugin (selected);
+        }
+    }
 
     // An unnamed track is called after its place in the list, so its name can change
     // when another track comes or goes.

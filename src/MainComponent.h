@@ -7,10 +7,14 @@
 #include "PianoRoll.h"
 #include "PlaybackSession.h"
 #include "PluginPanel.h"
+#include "ProjectCommands.h"
 #include "TimelineView.h"
 #include "TransportBar.h"
 
-/** Lays out the window and turns menus and shortcuts into commands.
+#include <array>
+
+/** Lays out the window and turns menus and shortcuts into commands. Everything in it belongs
+    to one project, so opening another replaces it.
 
     Menu and transport bar across the top; then, side by side with draggable dividers,
     the browser, the timeline and the inspector. The mixer, piano roll and on-screen
@@ -21,8 +25,23 @@ class MainComponent final : public juce::Component,
                             private juce::MenuBarModel
 {
 public:
-    explicit MainComponent (PlaybackSession&);
+    /** What is shown and how large, to look the same with another project. */
+    struct View
+    {
+        struct Panels
+        {
+            bool left = true, right = true, bottom = true;
+        };
+
+        Panels panels;
+        std::array<double, 3> sizes { 170, 320, 420 };      // Browser, inspector, bottom panel.
+        int inspectorTab = 0, bottomTab = 0;
+    };
+
+    MainComponent (PlaybackSession&, ProjectCommands&, Preferences&, const View&);
     ~MainComponent() override;
+
+    View getView() const;
 
     /** Add this to the window as a key listener to make the shortcuts work. */
     juce::KeyListener* getShortcuts()           { return commandManager.getKeyMappings(); }
@@ -44,12 +63,12 @@ private:
     void insertTestTone();
     void importFiles (const juce::Array<juce::File>&);
     static void showError (const juce::String&);
-    struct ShownPanels
-    {
-        bool left = true, right = true, bottom = true;
-    };
+    void showPreferences();
+    juce::PopupMenu createRecentProjectsMenu();
 
+    using ShownPanels = View::Panels;
     void setPanelsShown (ShownPanels);
+    void storePanelSizes();
     void showPlugins();
 
     // In the order they are added.
@@ -61,7 +80,9 @@ private:
     void toggleRecording();
 
     PlaybackSession& session;
-    EditCommands commands;
+    ProjectCommands& projects;
+    Preferences& preferences;
+    EditCommands& commands;
     juce::ApplicationCommandManager commandManager;
 
     juce::MenuBarComponent menuBar;
@@ -76,7 +97,8 @@ private:
     juce::TabbedComponent inspector { juce::TabbedButtonBar::TabsAtTop },
                           bottomPanel { juce::TabbedButtonBar::TabsAtTop };
 
-    ShownPanels shown;
+    ShownPanels shown { false, false, false };
+    std::array<double, 3> panelSizes;
     juce::StretchableLayoutManager columns;
     juce::StretchableLayoutResizerBar leftDivider { &columns, 1, true }, rightDivider { &columns, 3, true };
     juce::StretchableLayoutManager rows;

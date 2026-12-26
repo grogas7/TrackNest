@@ -2,6 +2,9 @@
 #include "MainComponent.h"
 #include "NativeTitleBar.h"
 #include "PlaybackSession.h"
+#include "Preferences.h"
+#include "ProjectCommands.h"
+#include "ProjectFile.h"
 
 #if DAW_INCLUDE_TESTS
  #include "../tests/TestRunner.h"
@@ -14,19 +17,20 @@
 namespace
 {
 
-class MainWindow final : public juce::DocumentWindow
+/** Shows the open project. Its content is replaced along with the project. */
+class MainWindow final : public juce::DocumentWindow,
+                         private juce::ChangeListener
 {
 public:
-    MainWindow (const juce::String& title, PlaybackSession& session)
-        : DocumentWindow (title, palette::background, DocumentWindow::allButtons)
+    MainWindow (PlaybackSession& s, ProjectCommands& p, Preferences& prefs)
+        : DocumentWindow (JUCE_APPLICATION_NAME_STRING, palette::background, DocumentWindow::allButtons),
+          session (s),
+          projects (p),
+          preferences (prefs)
     {
-        auto content = std::make_unique<MainComponent> (session);
-
-        // On the window rather than the content, so they work wherever the focus is.
-        addKeyListener (content->getShortcuts());
-
+        applyInterfaceScale();
         setUsingNativeTitleBar (true);
-        setContentOwned (content.release(), true);
+        createContent (true);
         setResizable (true, false);
         setResizeLimits (960, 600, 32768, 32768);
         centreWithSize (getWidth(), getHeight());
@@ -35,9 +39,24 @@ public:
         if (auto* peer = getPeer())
             useDarkTitleBar (peer->getNativeHandle());
 
+        session.onEditClosing = [this] { deleteContent(); };
+        session.onEditOpened = [this] { createContent (false); };
+        projects.addChangeListener (this);
+        preferences.addChangeListener (this);
+        refreshTitle();
+
         // Shown last, once there is something to paint.
         setVisible (true);
         grabKeyboardFocus();
+    }
+
+    ~MainWindow() override
+    {
+        preferences.removeChangeListener (this);
+        projects.removeChangeListener (this);
+        session.onEditClosing = nullptr;
+        session.onEditOpened = nullptr;
+        deleteContent();
     }
 
     void closeButtonPressed() override
@@ -46,6 +65,65 @@ public:
     }
 
 private:
+    void createContent (bool shouldSetWindowSize)
+    {
+        auto content = std::make_unique<MainComponent> (session, projects, preferences, view);
+
+        // On the window rather than the content, so they work wherever the focus is.
+        addKeyListener (content->getShortcuts());
+        session.setShortcuts (content->getShortcuts());
+
+        setContentOwned (content.release(), shouldSetWindowSize);
+        refreshTitle();
+
+        if (isShowing())
+            grabKeyboardFocus();
+    }
+
+    void deleteContent()
+    {
+        if (auto* content = dynamic_cast<MainComponent*> (getContentComponent()))
+        {
+            view = content->getView();
+            session.setShortcuts (nullptr);
+            removeKeyListener (content->getShortcuts());
+            clearContentComponent();
+        }
+    }
+
+    void changeListenerCallback (juce::ChangeBroadcaster* source) override
+    {
+        if (source == &preferences)
+            applyInterfaceScale();
+        else
+            refreshTitle();
+    }
+
+    void refreshTitle()
+    {
+        setName (projects.getTitle() + " - " JUCE_APPLICATION_NAME_STRING);
+    }
+
+    void applyInterfaceScale()
+    {
+        auto& desktop = juce::Desktop::getInstance();
+
+        if (const auto scale = (float) preferences.getInterfaceScale(); ! juce::approximatelyEqual (desktop.getGlobalScaleFactor(), scale))
+        {
+            desktop.setGlobalScaleFactor (scale);
+
+            // The same number of larger pixels may not fit on the screen any more.
+            if (isShowing())
+                if (const auto* display = desktop.getDisplays().getDisplayForRect (getBounds()))
+                    setBounds (getBounds().constrainedWithin (display->userBounds.getSmallestIntegerContainer()));
+        }
+    }
+
+    PlaybackSession& session;
+    ProjectCommands& projects;
+    Preferences& preferences;
+    MainComponent::View view;
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
 };
 
@@ -73,7 +151,7 @@ public:
        #if DAW_INCLUDE_TESTS
         if (commandLine.contains ("--run-tests"))
         {
-            setApplicationReturnValue (runUnitTests() == 0 ? 0 : 1);
+            setApplicationReturnValue (runUnitTests (commandLine.fromFirstOccurrenceOf ("--run-tests=", false, false).removeCharacters ("\"").trim()) == 0 ? 0 : 1);
             quit();
             return;
         }
@@ -88,14 +166,51 @@ public:
 
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
 
-        session = std::make_unique<PlaybackSession>();
-        mainWindow = std::make_unique<MainWindow> (getApplicationName(), *session);
+        const auto folder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile (getApplicationName());
+        preferences = std::make_unique<Preferences> (folder);
+        session = std::make_unique<PlaybackSession> (*preferences);
+        projects = std::make_unique<ProjectCommands> (*session, *preferences, folder.getChildFile ("Autosave"));
+        mainWindow = std::make_unique<MainWindow> (*session, *projects, *preferences);
+
+        // Once the window is there to show questions and progress in.
+        juce::MessageManager::callAsync ([this, commandLine]
+        {
+            if (projects != nullptr)
+                projects->offerRecovery ([this, commandLine] { openFromCommandLine (commandLine); });
+        });
+    }
+
+    // The project may be opened with the app from the file manager, whether or not the app
+    // is running already.
+    void anotherInstanceStarted (const juce::String& commandLine) override
+    {
+        if (mainWindow != nullptr)
+            mainWindow->toFront (true);
+
+        openFromCommandLine (commandLine);
+    }
+
+    void systemRequestedQuit() override
+    {
+        if (projects == nullptr)
+        {
+            quit();
+            return;
+        }
+
+        projects->closeThen ([this]
+        {
+            projects->finish();
+            quit();
+        });
     }
 
     void shutdown() override
     {
         mainWindow.reset();
+        projects.reset();
         session.reset();
+        preferences.reset();
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
 
         juce::Logger::writeToLog ("[DAW] Shutdown complete");
@@ -104,9 +219,19 @@ public:
     }
 
 private:
+    void openFromCommandLine (const juce::String& commandLine)
+    {
+        const auto path = commandLine.trim().unquoted();
+
+        if (projects != nullptr && juce::File::isAbsolutePath (path) && path.endsWithIgnoreCase (projectFile::kExtension))
+            projects->open (juce::File (path));
+    }
+
     DarkLookAndFeel lookAndFeel;
     std::unique_ptr<juce::FileLogger> logger;
+    std::unique_ptr<Preferences> preferences;
     std::unique_ptr<PlaybackSession> session;
+    std::unique_ptr<ProjectCommands> projects;
     std::unique_ptr<MainWindow> mainWindow;
 };
 

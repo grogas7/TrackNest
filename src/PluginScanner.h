@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Preferences.h"
+
 #include <tracktion_engine/tracktion_engine.h>
 
 /** Finds installed VST3 plugins without blocking the window.
@@ -14,7 +16,7 @@ class PluginScanner final : public juce::ChangeBroadcaster,
                             private juce::Thread
 {
 public:
-    explicit PluginScanner (tracktion::Engine&);
+    PluginScanner (tracktion::Engine&, Preferences&);
     ~PluginScanner() override;
 
     enum class Scope
@@ -23,9 +25,13 @@ public:
         everything
     };
 
+    /** Plugins outside the folders searched, or gone from them, are forgotten. */
     void start (Scope);
     void cancel();
     bool isScanning() const                     { return isThreadRunning(); }
+
+    /** Where to look: the folders the user has chosen, or else the usual ones. */
+    juce::FileSearchPath getFolders() const;
 
     /** The plugin being examined, for display. */
     juce::String getCurrentPlugin() const;
@@ -44,7 +50,9 @@ private:
     void logResults (juce::AudioPluginFormat&) const;
 
     tracktion::Engine& engine;
+    Preferences& preferences;
     Scope scope = Scope::newOrChanged;
+    juce::FileSearchPath folders;
 
     juce::CriticalSection currentPluginLock;
     juce::String currentPlugin;

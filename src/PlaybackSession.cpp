@@ -5,16 +5,20 @@
 #include "Log.h"
 #include "PluginChain.h"
 #include "PluginWindow.h"
+#include "ProjectFile.h"
 #include "TestTone.h"
+
+#include <algorithm>
 
 namespace te = tracktion;
 
 // Constructing the Engine also opens the audio devices. Inputs are opened too,
 // ready to record from, and because without one there is no input latency to report.
-PlaybackSession::PlaybackSession()
+PlaybackSession::PlaybackSession (Preferences& preferences)
     : engine (JUCE_APPLICATION_NAME_STRING,
               std::make_unique<PluginWindowProvider>(),
-              std::make_unique<HostBehaviour>())
+              std::make_unique<HostBehaviour>()),
+      pluginScanner (engine, preferences)
 {
     logMessage ("Engine created, reports itself as: " + te::Engine::getVersion());
     audioDevice.logStatus();
@@ -27,39 +31,181 @@ PlaybackSession::PlaybackSession()
     engine.getDeviceManager().setMidiDeviceScanIntervalSeconds (0);
     engine.getDeviceManager().rescanMidiDeviceList();
 
-    edit = te::Edit::createSingleTrackEdit (engine);
-    edit->ensureNumberOfAudioTracks (2);
-
-    // Tracktion refuses to loop over nothing, so start with a region to adjust.
-    edit->getTransport().setLoopRange ({ te::TimePosition(), te::TimeDuration::fromSeconds (4.0) });
-
-    // Builds the playback graph now rather than on the first play. Plugins are then
-    // prepared as they are added, instead of holding up the start of playback.
-    edit->getTransport().ensureContextAllocated();
-
-    recorder = std::make_unique<Recorder> (*edit);
-    midiDeviceWatcher = std::make_unique<MidiDeviceWatcher> (*edit);
+    openEdit (projectFile::createNew (engine));
 
     // Tracktion lists the inputs again whenever the device changes.
     audioInputs::applySettings (engine);
     engine.getDeviceManager().addChangeListener (this);
 
-    // The starting tracks are not something to undo. Tracktion would put them in order
-    // later, which is, so have that done first.
-    te::TrackList::sortTracksByType (edit->state, nullptr);
-    edit->getUndoManager().clearUndoHistory();
-
+    pluginScanner.addChangeListener (this);
     pluginScanner.start (PluginScanner::Scope::newOrChanged);
 }
 
 PlaybackSession::~PlaybackSession()
 {
+    pluginScanner.removeChangeListener (this);
     engine.getDeviceManager().removeChangeListener (this);
+    closeEdit();
+    logMessage ("Edit destroyed, closing audio device and engine");
+}
+
+//==============================================================================
+void PlaybackSession::openEdit (std::unique_ptr<te::Edit> newEdit)
+{
+    edit = std::move (newEdit);
+
+    // Builds the playback graph now rather than on the first play. Plugins are then
+    // prepared as they are added, instead of holding up the start of playback.
+    edit->getTransport().ensureContextAllocated();
+
+    commands = std::make_unique<EditCommands> (*edit);
+    recorder = std::make_unique<Recorder> (*edit);
+    midiDeviceWatcher = std::make_unique<MidiDeviceWatcher> (*edit);
+
+    // What it took to get here is not something to undo. Tracktion would put the tracks in
+    // order later, which is, so have that done first.
+    te::TrackList::sortTracksByType (edit->state, nullptr);
+    edit->getUndoManager().clearUndoHistory();
+    changes = std::make_unique<ChangeTracker> (*edit);
+    commands->onParameterChange = [this] { changes->touch(); };
+}
+
+void PlaybackSession::closeEdit()
+{
     edit->getTransport().stop (false, true);
     midiDeviceWatcher.reset();
     recorder.reset();
+    commands.reset();
+    changes.reset();
     edit.reset();
-    logMessage ("Edit destroyed, closing audio device and engine");
+}
+
+bool PlaybackSession::replaceEdit (const EditCreator& create, const juce::File& newProjectFile)
+{
+    const juce::ScopeGuard restoreCursor { [] { juce::MouseCursor::hideWaitCursor(); } };
+    juce::MouseCursor::showWaitCursor();
+
+    if (onEditClosing != nullptr)
+        onEditClosing();
+
+    // The old one goes first, as many plugins cost a lot of memory twice over, and some
+    // allow only one copy of themselves.
+    closeEdit();
+    isRecovered = false;
+
+    auto newEdit = create();
+    const auto isOk = newEdit != nullptr;
+    setProjectFile (isOk ? newProjectFile : juce::File());
+    openEdit (isOk ? std::move (newEdit) : projectFile::createNew (engine));
+
+    if (onEditOpened != nullptr)
+        onEditOpened();
+
+    return isOk;
+}
+
+void PlaybackSession::setProjectFile (const juce::File& file)
+{
+    currentFile = file;
+    HostBehaviour::setRecordingsFolder (engine, file != juce::File() ? projectFile::getRecordingsFolder (file) : juce::File());
+}
+
+void PlaybackSession::newProject()
+{
+    replaceEdit ([this] { return projectFile::createNew (engine); }, {});
+    logMessage ("New project");
+}
+
+juce::Result PlaybackSession::openProject (const juce::File& file)      { return open (file, false); }
+juce::Result PlaybackSession::recoverProject (const juce::File& backup) { return open (backup, true); }
+
+juce::Result PlaybackSession::open (const juce::File& file, bool isBackup)
+{
+    const auto startTime = juce::Time::getMillisecondCounter();
+    projectFile::Contents contents;
+
+    // Read before the open project is closed, so that a bad file leaves everything as it was.
+    if (const auto result = projectFile::read (file, contents); result.failed())
+        return result;
+
+    if (! replaceEdit ([&] { return projectFile::createEdit (engine, contents); }, isBackup ? contents.original : file))
+    {
+        logMessage ("ERROR: Tracktion could not open " + file.getFullPathName());
+        return juce::Result::fail ("Could not open " + file.getFullPathName() + "\n\nThe project may be damaged.");
+    }
+
+    isRecovered = isBackup;
+    logMessage ((isBackup ? "Recovered " : "Opened ") + file.getFullPathName() + " in "
+                + juce::String (juce::Time::getMillisecondCounter() - startTime) + " ms, "
+                + juce::String (commands->getTracks().size()) + " tracks");
+    return juce::Result::ok();
+}
+
+juce::Result PlaybackSession::saveProject (const juce::File& file)
+{
+    const auto startTime = juce::Time::getMillisecondCounter();
+    const juce::ScopeGuard restoreCursor { [] { juce::MouseCursor::hideWaitCursor(); } };
+    juce::MouseCursor::showWaitCursor();
+
+    if (const auto result = projectFile::write (*edit, file, currentFile); result.failed())
+        return result;
+
+    setProjectFile (file);
+    changes->reset();
+    isRecovered = false;
+    logMessage ("Saved " + file.getFullPathName() + " in " + juce::String (juce::Time::getMillisecondCounter() - startTime) + " ms");
+    return juce::Result::ok();
+}
+
+juce::Result PlaybackSession::writeBackup (const juce::File& file)
+{
+    return projectFile::writeBackup (*edit, file, currentFile);
+}
+
+juce::String PlaybackSession::getProjectName() const
+{
+    return currentFile != juce::File() ? currentFile.getFileNameWithoutExtension() : juce::String ("Untitled");
+}
+
+bool PlaybackSession::isModified() const
+{
+    return isRecovered || changes->hasChanges();
+}
+
+//==============================================================================
+juce::Array<te::ExternalPlugin*> PlaybackSession::getMissingPlugins() const
+{
+    juce::Array<te::ExternalPlugin*> missing;
+
+    for (auto* plugin : te::getAllPlugins (*edit, true))
+        if (auto* external = dynamic_cast<te::ExternalPlugin*> (plugin))
+            if (external->isMissing())
+                missing.add (external);
+
+    return missing;
+}
+
+void PlaybackSession::loadFoundPlugins()
+{
+    const auto known = engine.getPluginManager().knownPluginList.getTypes();
+
+    for (const te::Plugin::Ptr plugin : getMissingPlugins())
+    {
+        auto& external = dynamic_cast<te::ExternalPlugin&> (*plugin);
+
+        // Trying again stops playback, so only do it if there is something to load.
+        if (std::none_of (known.begin(), known.end(), [&external] (const auto& type) { return type.name == external.desc.name; }))
+            continue;
+
+        external.forceFullReinitialise();
+        logMessage ((external.isMissing() ? "ERROR: still could not load " : "Loaded after all: ") + external.getName());
+    }
+}
+
+void PlaybackSession::setShortcuts (juce::KeyListener* shortcuts)
+{
+    if (auto* provider = dynamic_cast<PluginWindowProvider*> (&engine.getUIBehaviour()))
+        provider->shortcuts = shortcuts;
 }
 
 // Tracktion opens every MIDI output it finds. The synth built into Windows plays
@@ -78,9 +224,12 @@ void PlaybackSession::leaveWindowsSynthClosed()
    #endif
 }
 
-void PlaybackSession::changeListenerCallback (juce::ChangeBroadcaster*)
+void PlaybackSession::changeListenerCallback (juce::ChangeBroadcaster* source)
 {
-    audioInputs::applySettings (engine);
+    if (source != &pluginScanner)
+        audioInputs::applySettings (engine);
+    else if (pluginScanner.getCurrentPlugin().isEmpty())
+        loadFoundPlugins();
 }
 
 void PlaybackSession::togglePlayback()

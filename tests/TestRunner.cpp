@@ -4,7 +4,7 @@
 
 #include <iostream>
 
-int runUnitTests()
+int runUnitTests (const juce::String& group)
 {
     struct Runner final : public juce::UnitTestRunner
     {
@@ -16,7 +16,13 @@ int runUnitTests()
 
     Runner runner;
     runner.setAssertOnFailure (false);
-    runner.runTestsInCategory ("DAW");
+    juce::Array<juce::UnitTest*> tests;
+
+    for (auto* test : juce::UnitTest::getTestsInCategory ("DAW"))
+        if (group.isEmpty() || test->getName() == group)
+            tests.add (test);
+
+    runner.runTests (tests);
 
     int numFailures = 0;
     int numPasses = 0;

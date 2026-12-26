@@ -22,9 +22,10 @@ juce::AudioPluginFormat* findFormat (juce::AudioPluginFormatManager& manager)
 
 } // namespace
 
-PluginScanner::PluginScanner (te::Engine& e)
+PluginScanner::PluginScanner (te::Engine& e, Preferences& p)
     : Thread ("Plugin scanner"),
-      engine (e)
+      engine (e),
+      preferences (p)
 {
 }
 
@@ -40,6 +41,7 @@ void PluginScanner::start (Scope newScope)
         return;
 
     scope = newScope;
+    folders = getFolders();
     startThread (Priority::background);
 }
 
@@ -50,6 +52,17 @@ void PluginScanner::cancel()
 
     signalThreadShouldExit();
     engine.getPluginManager().abortCurrentPluginScan();
+}
+
+juce::FileSearchPath PluginScanner::getFolders() const
+{
+    if (const auto chosen = preferences.getPluginFolders())
+        return *chosen;
+
+    if (auto* format = findFormat (engine.getPluginManager().pluginFormatManager))
+        return format->getDefaultLocationsToSearch();
+
+    return {};
 }
 
 juce::String PluginScanner::getCurrentPlugin() const
@@ -104,10 +117,10 @@ void PluginScanner::run()
         list.clearBlacklistedFiles();
 
     for (const auto& type : list.getTypes())
-        if (type.pluginFormatName == kFormatName && ! format->doesPluginStillExist (type))
+        if (type.pluginFormatName == kFormatName
+            && ! (format->doesPluginStillExist (type) && folders.isFileInPath (juce::File (type.fileOrIdentifier), true)))
             list.removeType (type);
 
-    const auto folders = format->getDefaultLocationsToSearch();
     logMessage ("Scanning for VST3 plugins in: " + folders.toString());
 
     juce::PluginDirectoryScanner scanner (list, *format, folders, true, {});

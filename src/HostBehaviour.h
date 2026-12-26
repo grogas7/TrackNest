@@ -6,8 +6,14 @@
 class HostBehaviour : public tracktion::EngineBehaviour
 {
 public:
-    /** Where recordings go. There are no project folders yet to put them in. */
+    /** Where recordings go now: a saved project's folder, or the one below. */
     static juce::File getRecordingsFolder (tracktion::Engine&);
+
+    /** Pass no file to use getUnsavedRecordingsFolder(). */
+    static void setRecordingsFolder (tracktion::Engine&, const juce::File&);
+
+    /** Where recordings go while the project has not been saved. */
+    static juce::File getUnsavedRecordingsFolder (tracktion::Engine&);
 
     juce::File getFileForNewAudioRecording (tracktion::Track&, const juce::String& extension) override;
 
@@ -19,4 +25,7 @@ public:
     */
     bool isDescriptionOfWaveDevicesSupported() override     { return true; }
     void describeWaveDevices (std::vector<tracktion::WaveDeviceDescription>&, juce::AudioIODevice&, bool isInput) override;
+
+private:
+    juce::File recordingsFolder;
 };

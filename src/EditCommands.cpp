@@ -2,6 +2,7 @@
 
 #include "Automation.h"
 #include "Log.h"
+#include "PluginChain.h"
 #include "Routing.h"
 
 #include <algorithm>
@@ -133,7 +134,7 @@ void EditCommands::addTrack()
 void EditCommands::removeTrack (te::AudioTrack& track)
 {
     for (auto* plugin : track.pluginList)
-        storePluginState (*plugin);
+        pluginChain::storeSettings (*plugin);
 
     edit.getTransport().stopIfRecording();
 
@@ -285,28 +286,15 @@ void EditCommands::beginParameterChange (te::AutomatableParameter& parameter)
         parameter.setParameter (parameter.getCurrentValue(), juce::sendNotification);
 
     beginStep ("Change " + parameter.getParameterName().toLowerCase());
+
+    if (onParameterChange != nullptr)
+        onParameterChange();
 }
 
 //==============================================================================
-// Tracktion can do this itself, but records it as an undo step of its own, which
-// would look to the user like an undo that does nothing.
-void EditCommands::storePluginState (te::Plugin& plugin)
-{
-    auto* external = dynamic_cast<te::ExternalPlugin*> (&plugin);
-
-    if (auto* instance = external != nullptr ? external->getAudioPluginInstance() : nullptr)
-    {
-        juce::MemoryBlock data;
-        instance->getStateInformation (data);
-
-        if (! data.isEmpty())
-            plugin.state.setProperty (te::IDs::state, data.toBase64Encoding(), nullptr);
-    }
-}
-
 void EditCommands::removePlugin (te::Plugin& plugin)
 {
-    storePluginState (plugin);
+    pluginChain::storeSettings (plugin);
     perform ("Remove " + plugin.getName(), [&] { plugin.deleteFromParent(); });
 }
 

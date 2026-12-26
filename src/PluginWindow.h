@@ -12,6 +12,9 @@ class PluginWindowProvider final : public tracktion::UIBehaviour
 public:
     PluginWindowProvider() = default;
 
+    /** Gets the keys that a plugin's window has no use for, so that Space still plays. */
+    juce::KeyListener* shortcuts = nullptr;
+
     std::unique_ptr<juce::Component> createPluginWindow (tracktion::PluginWindowState&) override;
     void recreatePluginWindowContentAsync (tracktion::Plugin&) override;
 

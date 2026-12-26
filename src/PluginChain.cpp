@@ -38,6 +38,46 @@ juce::Array<te::AutomatableParameter*> pluginChain::getParameters (te::Plugin& p
     return parameters;
 }
 
+void pluginChain::storeSettings (te::Plugin& plugin)
+{
+    auto* external = dynamic_cast<te::ExternalPlugin*> (&plugin);
+    auto* instance = external != nullptr ? external->getAudioPluginInstance() : nullptr;
+
+    // One that could not be loaded keeps the settings it came with.
+    if (external != nullptr && instance == nullptr)
+        return;
+
+    if (instance != nullptr)
+    {
+        juce::MemoryBlock data;
+        instance->getStateInformation (data);
+
+        if (! data.isEmpty())
+            plugin.state.setProperty (te::IDs::state, data.toBase64Encoding(), nullptr);
+    }
+
+    // Tracktion restores these after the plugin's own state. Some plugins leave parameters out
+    // of that, as AmpliTube does with its automation slots. For Tracktion's plugins, which do
+    // store their values, only those need it that automation is holding elsewhere for now.
+    juce::MemoryOutputStream parameters;
+
+    for (auto* parameter : plugin.getAutomatableParameters())
+    {
+        const auto value = parameter->getCurrentExplicitValue();
+
+        if (instance != nullptr || ! juce::approximatelyEqual (value, parameter->getCurrentValue()))
+        {
+            parameters.writeString (parameter->paramID);
+            parameters.writeFloat (value);
+        }
+    }
+
+    if (parameters.getDataSize() > 0)
+        plugin.state.setProperty (te::IDs::parameters, parameters.getMemoryBlock(), nullptr);
+    else
+        plugin.state.removeProperty (te::IDs::parameters, nullptr);
+}
+
 int pluginChain::getInsertIndex (te::AudioTrack& track, bool isInstrument)
 {
     int index = 0;

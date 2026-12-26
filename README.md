@@ -3,9 +3,9 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Status: Milestone 5b.** Arrange audio and MIDI on several tracks, with VST3 plugins on
+**Status: Milestone 6.** Arrange audio and MIDI on several tracks, with VST3 plugins on
 each, and mix them with sends, return tracks and automation. Audio and MIDI can be
-recorded, and MIDI edited in a piano roll. Projects cannot be saved yet. See
+recorded, and MIDI edited in a piano roll. Projects can be saved and opened again. See
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Requirements
@@ -51,6 +51,9 @@ File > Insert test tone adds a 440 Hz tone for quick checks.
 
 | To | Do this |
 | --- | --- |
+| Start, open, save a project | Ctrl+N, Ctrl+O, Ctrl+S, and Ctrl+Shift+S for Save as |
+| Change the preferences | Ctrl+comma |
+| Quit | Ctrl+Q |
 | Play or stop | Space |
 | Move the playhead | Click the ruler, or Home for the start |
 | Set the loop region | Drag along the strip above the ruler's numbers |
@@ -100,8 +103,45 @@ The device and latency are also logged on every change and each time playback st
 ## Tests
 
 `ctest --preset debug` runs the unit tests, which cover editing, undo, the mouse on the
-timeline, automation lanes and piano roll, audio and MIDI recording, and what mixing and routing do
-to the sound. They are part of the debug app, so build that first.
+timeline, automation lanes and piano roll, audio and MIDI recording, what mixing and
+routing do to the sound, and saving and opening projects. They are part of the debug app, so build that
+first. `DAW --run-tests=Projects` runs one group on its own.
+
+## Projects
+
+A project is one `.tracktionedit` file, in Tracktion Engine's own XML format. It holds the
+tracks, clips, notes, plugins with their settings, sends, outputs, automation, the mix, the
+tempo and the loop. New ones are offered a place in `Documents/DAW Projects`, which you can
+change in the preferences.
+
+- **Audio is not inside the file**, only the paths to it. Audio in the project's folder, or
+  in a folder below it, is found again if you move or copy the whole folder.
+- **Recordings** made before the first save are copied to `<project name> Recordings` beside
+  the project. Later ones go there directly.
+- **If audio is missing** when a project opens, the app lists it and asks where it is. Find
+  one file and the others in the same folder are found too. You can also leave the clips
+  offline: they stay in place, silent, until you use File > Find missing audio.
+- **If a plugin is missing**, the project keeps its settings, and it comes back once the
+  plugin is installed and scanned.
+- **A star in the title** means there are unsaved changes. The app asks about them before it
+  closes the project. Undo starts afresh in each project you open.
+- **Autosave** keeps a backup of unsaved changes, every 5 minutes unless you change that. It
+  never touches your project file. If the app or the computer crashes, the app offers to
+  recover the backup the next time it starts.
+
+## Preferences and files the app keeps
+
+File > Preferences has the folders searched for VST3 plugins, the project folder, how often
+to autosave, and the size of the interface. The app keeps its files in `%APPDATA%\DAW` on
+Windows and `~/Library/DAW` on macOS:
+
+| File | Has |
+| --- | --- |
+| `Preferences.xml` | The preferences above, and the recent projects |
+| `Settings.xml` | Tracktion's settings: the audio device, inputs, and plugins found |
+| `Autosave` | The backup of unsaved changes, and the last one you chose not to recover |
+| `Recordings` | Audio recorded in projects that were not saved yet |
+| `DAW.log` | What happened, for finding problems |
 
 ## Recording audio
 
@@ -111,10 +151,10 @@ stereo, a single input in mono. The R key starts and stops recording, from stop 
 playback, and what was playing lines up with what was recorded. A track can be armed for
 MIDI at the same time.
 
-- Recordings are 24-bit WAV files named after the time they were made, in
-  `%APPDATA%\DAW\Recordings` on Windows and `~/Library/DAW/Recordings` on macOS. Undoing a
-  recording removes the clip but keeps the file, so that it can be redone. Once projects can
-  be saved (M6), recordings may be moved or copied into the project's folder.
+- Recordings are 24-bit WAV files named after the time they were made. They go to
+  `<project name> Recordings` beside the project, or to the app's own `Recordings` folder if
+  the project was never saved. Undoing a recording removes the clip but keeps the file, so
+  that it can be redone.
 - You do not hear the input while recording, so that a microphone near speakers cannot feed
   back. With headphones on, you can switch on "Hear armed inputs" in the Audio device tab.
 - In a loop, the clip gets the last complete pass. The other passes stay in the folder.
@@ -151,13 +191,23 @@ round trip that the app shows.
   outside the app is deferred.
 - **Loading a plugin freezes the window until it is ready**, about 2.6 s for
   AmpliTube 5. VST3 plugins have to be created on the message thread.
-- **Space may not reach the transport while a plugin's window has focus.** Not tested.
-- **Nothing is kept after closing the app**, because there is no project saving yet.
+- **Space plays from a plugin's window only if the plugin does not want the key.** In Guitar
+  Rig 7 it works until you click inside the plugin, and AmpliTube 5 keeps every key. Click
+  the main window first. There, the shortcuts always work.
+- **Opening a project closes the one before it**, and freezes the window while its plugins
+  load: about 5 s with AmpliTube 5, under 1 s with Guitar Rig 7.
+- **Opening some plugins' windows counts as a change.** Plugins announce changes without
+  saying what they were. The app ignores that while the plugin's window is closed, but not
+  while it is open, as with Guitar Rig 7.
+- **Which tracks are armed is saved too**, so a project can open with its microphone armed.
+- **Clips cannot be pasted into another project**, as opening it empties the clipboard.
+- **Zoom and scroll position are not saved** with a project.
 - **Some changes cannot be undone:** moving a VST3 plugin's parameter by hand, which
   inputs a track has and whether it is armed, the playhead and loop, and the audio device
   settings. Undo is off while recording.
-- **Recordings are never deleted by the app.** They stay in `%APPDATA%\DAW\Recordings`,
-  so the folder grows until you clear it. M6 may move or copy them into project folders.
+- **Recordings are never deleted by the app.** Saving a project copies the ones it uses and
+  leaves the originals in `%APPDATA%\DAW\Recordings`, because undo may still need them. The
+  folder grows until you clear it.
 - **Audio is recorded from inputs 1 + 2, in stereo, unless you choose otherwise.** With a
   single microphone on an audio interface, choose Input 1 on the track, or it is heard on
   one side only.
@@ -181,8 +231,8 @@ round trip that the app shows.
 - **Overlapping clips on one track play together.**
 - **Clips cannot be selected by dragging a box around them.** Shift-click instead.
 - **The timeline's ruler shows seconds only.** The piano roll shows bars and beats.
-- **Clips refer to the imported files where they are**, so the files have to stay
-  there.
+- **Clips refer to the imported files where they are.** Only recordings are copied into a
+  project. If you move or delete an imported file, its clips go offline.
 - **Debug builds report a 64-byte leak on exit** if a plugin's editor was opened: one
   accessibility object. Minor, cause not found.
 - **Fixed in M5b: the first undo could appear to do nothing** after a clip was imported,
