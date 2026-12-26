@@ -39,18 +39,33 @@ juce_add_gui_app(DAW
 set(DAW_SOURCES
     src/main.cpp
     src/AudioDeviceSettings.cpp
+    src/Automation.cpp
+    src/AutomationLane.cpp
+    src/ChannelStrip.cpp
     src/ClipComponent.cpp
     src/DarkLookAndFeel.cpp
     src/DevicePanel.cpp
     src/EditCommands.cpp
+    src/EditWatcher.cpp
     src/Icons.cpp
+    src/KeyboardPanel.cpp
+    src/LevelMeter.cpp
     src/MainComponent.cpp
+    src/MidiInputs.cpp
+    src/MidiRecorder.cpp
+    src/MixerPanel.cpp
     src/NativeTitleBar.cpp
+    src/NoteGrid.cpp
     src/ParameterPanel.cpp
+    src/PianoRoll.cpp
+    src/ParameterSlider.cpp
     src/PlaybackSession.cpp
+    src/PluginChain.cpp
     src/PluginPanel.cpp
     src/PluginScanner.cpp
     src/PluginWindow.cpp
+    src/Routing.cpp
+    src/SendList.cpp
     src/TestTone.cpp
     src/TimeRuler.cpp
     src/TimelineView.cpp
@@ -62,7 +77,11 @@ set(DAW_SOURCES
 # to compile, do not have to be built a second time for a test program.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     list(APPEND DAW_SOURCES
+        tests/AutomationTests.cpp
         tests/EditCommandsTests.cpp
+        tests/MidiTests.cpp
+        tests/MixerTests.cpp
+        tests/RoutingTests.cpp
         tests/TestRunner.cpp
         tests/TimelineMouseTests.cpp)
     target_compile_definitions(DAW PRIVATE DAW_INCLUDE_TESTS=1)

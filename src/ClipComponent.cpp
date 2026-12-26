@@ -50,7 +50,10 @@ void ClipComponent::paint (juce::Graphics& g)
     auto area = getLocalBounds().reduced (1);
     const auto nameArea = area.removeFromTop (kNameHeight);
 
-    drawWaveform (g, area.reduced (0, 2));
+    if (auto* midiClip = dynamic_cast<te::MidiClip*> (clip.get()))
+        drawNotes (g, area.reduced (0, 4), *midiClip);
+    else
+        drawWaveform (g, area.reduced (0, 2));
 
     g.setColour (isSelected ? colour.brighter (0.3f) : colour);
     g.fillRoundedRectangle (nameArea.toFloat(), metrics::cornerSize);
@@ -96,5 +99,41 @@ void ClipComponent::drawWaveform (juce::Graphics& g, juce::Rectangle<int> area)
         g.setColour (palette::mutedText);
         g.setFont (fonts::caption());
         g.drawText ("Reading audio...", area.reduced (6, 0), juce::Justification::centredLeft);
+    }
+}
+
+void ClipComponent::drawNotes (juce::Graphics& g, juce::Rectangle<int> area, te::MidiClip& midiClip)
+{
+    const auto& sequence = midiClip.getSequence();
+
+    if (sequence.getNumNotes() == 0 || area.getHeight() < 4)
+        return;
+
+    // At least an octave high, so that a single note is not a solid block.
+    const auto range = sequence.getNoteNumberRange();
+    const auto middle = (range.getStart() + range.getEnd()) / 2;
+    const auto lowest = juce::jmin (range.getStart(), middle - 6), highest = juce::jmax (range.getEnd(), middle + 6);
+    const auto rowHeight = (float) area.getHeight() / (float) (highest - lowest + 1);
+
+    // The notes know their place in the Edit. A drag moves where the clip's content starts.
+    const auto position = clip->getPosition();
+    const auto contentShift = (shownPosition.getStart() - shownPosition.getOffset()) - (position.getStart() - position.getOffset());
+    const auto toX = [&] (te::TimePosition time)
+    {
+        return (float) ((time + contentShift - shownPosition.getStart()).inSeconds() * scale.pixelsPerSecond);
+    };
+
+    g.setColour (palette::accent.brighter (0.5f).withAlpha (isSilent ? 0.35f : 0.9f));
+    const auto visible = g.getClipBounds().toFloat();
+
+    for (auto* note : sequence.getNotes())
+    {
+        const auto times = note->getEditTimeRange (midiClip);
+        const auto left = juce::jmax (1.0f, toX (times.getStart()));
+        const auto right = juce::jmin ((float) getWidth() - 1.0f, toX (times.getEnd()));
+
+        if (right > left && left < visible.getRight() && right > visible.getX())
+            g.fillRect (left, (float) area.getY() + (float) (highest - note->getNoteNumber()) * rowHeight,
+                        juce::jmax (1.5f, right - left - 0.5f), juce::jmax (1.5f, rowHeight - 0.5f));
     }
 }

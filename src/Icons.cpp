@@ -15,12 +15,12 @@ juce::Path outline (const juce::Path& path)
     return result;
 }
 
-juce::Path panel (float dividerX, juce::Rectangle<float> filled)
+juce::Path panel (juce::Line<float> divider, juce::Rectangle<float> filled)
 {
     juce::Path lines;
     lines.addRoundedRectangle (0.08f, 0.16f, 0.84f, 0.68f, 0.08f);
-    lines.startNewSubPath (dividerX, 0.16f);
-    lines.lineTo (dividerX, 0.84f);
+    lines.startNewSubPath (divider.getStart());
+    lines.lineTo (divider.getEnd());
 
     auto result = outline (lines);
     result.addRectangle (filled);
@@ -55,6 +55,13 @@ juce::Path icons::loop()
 
     auto path = outline (line);
     path.addTriangle (0.64f, 0.06f, 0.64f, 0.42f, 0.9f, 0.24f);
+    return path;
+}
+
+juce::Path icons::record()
+{
+    juce::Path path;
+    path.addEllipse (0.18f, 0.18f, 0.64f, 0.64f);
     return path;
 }
 
@@ -103,8 +110,9 @@ juce::Path icons::cross()
     return outline (line);
 }
 
-juce::Path icons::leftPanel()    { return panel (0.36f, { 0.12f, 0.2f, 0.24f, 0.6f }); }
-juce::Path icons::rightPanel()   { return panel (0.64f, { 0.64f, 0.2f, 0.24f, 0.6f }); }
+juce::Path icons::leftPanel()    { return panel ({ 0.36f, 0.16f, 0.36f, 0.84f }, { 0.12f, 0.2f, 0.24f, 0.6f }); }
+juce::Path icons::rightPanel()   { return panel ({ 0.64f, 0.16f, 0.64f, 0.84f }, { 0.64f, 0.2f, 0.24f, 0.6f }); }
+juce::Path icons::bottomPanel()  { return panel ({ 0.08f, 0.56f, 0.92f, 0.56f }, { 0.12f, 0.56f, 0.76f, 0.24f }); }
 
 //==============================================================================
 IconButton::IconButton (const juce::String& name, juce::Path path)
@@ -123,7 +131,7 @@ void IconButton::paintButton (juce::Graphics& g, bool isHighlighted, bool isDown
     const auto isSwitchedOn = getToggleState();
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
 
-    auto background = isSwitchedOn ? palette::accent : palette::control;
+    auto background = isSwitchedOn ? onColour.value_or (palette::accent) : palette::control;
 
     if (isDown || isHighlighted)
         background = background.brighter (isDown ? 0.2f : 0.1f);

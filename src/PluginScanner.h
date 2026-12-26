@@ -30,14 +30,16 @@ public:
     /** The plugin being examined, for display. */
     juce::String getCurrentPlugin() const;
 
-    /** Every known VST3 effect, by name. Instruments are left out: they need MIDI. */
-    juce::Array<juce::PluginDescription> getEffects() const;
+    /** Every known VST3 of one kind, by name. */
+    juce::Array<juce::PluginDescription> getEffects() const         { return getPlugins (false); }
+    juce::Array<juce::PluginDescription> getInstruments() const     { return getPlugins (true); }
 
     /** Files that crashed or could not be read when scanned. */
     int getNumFailed() const;
 
 private:
     void run() override;
+    juce::Array<juce::PluginDescription> getPlugins (bool instruments) const;
     void setCurrentPlugin (const juce::String&);
     void logResults (juce::AudioPluginFormat&) const;
 

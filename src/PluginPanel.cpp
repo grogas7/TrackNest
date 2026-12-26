@@ -1,6 +1,7 @@
 #include "PluginPanel.h"
 
 #include "DarkLookAndFeel.h"
+#include "PluginChain.h"
 
 namespace te = tracktion;
 
@@ -24,7 +25,7 @@ void keepFocusAway (juce::Button& button)
 class PluginPanel::Strip final : public juce::Component
 {
 public:
-    Strip (PluginPanel& p, te::ExternalPlugin& e)
+    Strip (PluginPanel& p, te::Plugin& e)
         : panel (p), plugin (&e)
     {
         name.setText (plugin->getName(), juce::dontSendNotification);
@@ -44,12 +45,13 @@ public:
             addAndMakeVisible (button);
         }
 
-        auto* instance = plugin->getAudioPluginInstance();
+        auto* external = dynamic_cast<te::ExternalPlugin*> (plugin.get());
+        auto* instance = external != nullptr ? external->getAudioPluginInstance() : nullptr;
         editorButton.setEnabled (instance != nullptr && instance->hasEditor());
         refresh();
     }
 
-    te::ExternalPlugin& getPlugin() const       { return *plugin; }
+    te::Plugin& getPlugin() const       { return *plugin; }
 
     void refresh()
     {
@@ -85,7 +87,7 @@ public:
 
 private:
     PluginPanel& panel;
-    te::ExternalPlugin::Ptr plugin;
+    te::Plugin::Ptr plugin;
     juce::Label name;
     juce::TextButton editorButton { "Editor" }, bypassButton { "Bypass" }, removeButton { "Remove" };
 
@@ -96,7 +98,8 @@ private:
 PluginPanel::PluginPanel (PlaybackSession& s, EditCommands& c)
     : session (s),
       commands (c),
-      scanner (s.getPluginScanner())
+      scanner (s.getPluginScanner()),
+      parameterPanel (c)
 {
     title.setFont (fonts::title());
 
@@ -242,8 +245,7 @@ void PluginPanel::refreshChain()
 {
     addButton.setEnabled (track != nullptr);
 
-    const auto plugins = track != nullptr ? track->pluginList.getPluginsOfType<te::ExternalPlugin>()
-                                          : juce::Array<te::ExternalPlugin*>();
+    const auto plugins = track != nullptr ? pluginChain::getUserPlugins (*track) : juce::Array<te::Plugin*>();
 
     const auto isUnchanged = [&]
     {
@@ -280,7 +282,7 @@ void PluginPanel::refreshChain()
         strip->refresh();
 }
 
-void PluginPanel::select (te::ExternalPlugin* plugin)
+void PluginPanel::select (te::Plugin* plugin)
 {
     if (selected == plugin)
         return;
@@ -312,28 +314,56 @@ void PluginPanel::refreshScanStatus()
     isShowingScanProgress = false;
 
     const auto numFailed = scanner.getNumFailed();
+    const auto numInstruments = scanner.getInstruments().size();
     status.setText (juce::String (scanner.getEffects().size()) + " effects found"
+                        + (numInstruments > 0 ? ", " + juce::String (numInstruments) + " instruments" : juce::String())
                         + (numFailed > 0 ? ", " + juce::String (numFailed) + " failed to scan" : juce::String()),
                     juce::dontSendNotification);
 }
 
 void PluginPanel::showAddMenu()
 {
-    const auto effects = scanner.getEffects();
+    const auto instruments = scanner.getInstruments(), effects = scanner.getEffects();
+    const auto hasInstrument = track != nullptr && pluginChain::getInstrument (*track) != nullptr;
     juce::PopupMenu menu;
 
+    // A second instrument would be fed the first one's sound, and usually drop it.
+    menu.addSectionHeader (hasInstrument ? "Instruments (this track has one)" : "Instruments");
+
+    constexpr int builtInSynth = 1, firstInstrument = 1000, firstEffect = 10000;
+    menu.addItem (builtInSynth, "4OSC synth  (built in)", ! hasInstrument);
+
+    for (int i = 0; i < instruments.size(); ++i)
+        menu.addItem (firstInstrument + i, instruments[i].name + "  (" + instruments[i].manufacturerName + ")", ! hasInstrument);
+
+    menu.addSectionHeader ("Effects");
+
     for (int i = 0; i < effects.size(); ++i)
-        menu.addItem (i + 1, effects[i].name + "  (" + effects[i].manufacturerName + ")");
+        menu.addItem (firstEffect + i, effects[i].name + "  (" + effects[i].manufacturerName + ")");
 
     if (effects.isEmpty())
         menu.addItem (-1, scanner.isScanning() ? "Still scanning..." : "No VST3 effects found", false);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (addButton),
-                        [safeThis = juce::Component::SafePointer (this), effects] (int result)
-                        {
-                            if (safeThis != nullptr && result > 0)
-                                safeThis->addPlugin (effects[result - 1]);
-                        });
+                        [safeThis = juce::Component::SafePointer (this), instruments, effects] (int result)
+    {
+        if (safeThis == nullptr || result <= 0 || safeThis->track == nullptr)
+            return;
+
+        if (result >= firstEffect)
+        {
+            safeThis->addPlugin (effects[result - firstEffect]);
+        }
+        else if (result >= firstInstrument)
+        {
+            safeThis->addPlugin (instruments[result - firstInstrument]);
+        }
+        else
+        {
+            safeThis->session.addBuiltInSynth (*safeThis->track);
+            safeThis->status.setText ("Added the 4OSC synth. Arm the track to play it.", juce::dontSendNotification);
+        }
+    });
 }
 
 void PluginPanel::addPlugin (const juce::PluginDescription& description)

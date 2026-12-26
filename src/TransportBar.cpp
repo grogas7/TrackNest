@@ -19,11 +19,13 @@ juce::String formatPosition (te::TimePosition position)
 
 } // namespace
 
-TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlayback)
+TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlayback, std::function<void()> toggleRecording)
     : commands (c),
       edit (c.getEdit())
 {
     playButton.onClick = std::move (togglePlayback);
+    recordButton.onClick = std::move (toggleRecording);
+    recordButton.setOnColour (palette::record);
     stopButton.onClick = [this] { stopOrRewind(); };
 
     // Tracktion keeps the loop switch out of the undo history on purpose, along
@@ -39,11 +41,14 @@ TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlaybac
     leftPanelButton.onClick = [this] { if (onToggleLeftPanel != nullptr) onToggleLeftPanel(); };
     rightPanelButton.onClick = [this] { if (onToggleRightPanel != nullptr) onToggleRightPanel(); };
 
+    bottomPanelButton.onClick = [this] { if (onToggleBottomPanel != nullptr) onToggleBottomPanel(); };
+
     playButton.setTooltip ("Play or stop (Space)");
+    recordButton.setTooltip ("Record MIDI on the armed tracks (R). Audio recording is not possible yet.");
     stopButton.setTooltip ("Stop. Press again to return to the start.");
 
-    for (auto* button : { &playButton, &stopButton, &loopButton, &undoButton, &redoButton,
-                          &leftPanelButton, &rightPanelButton })
+    for (auto* button : { &playButton, &stopButton, &recordButton, &loopButton, &undoButton, &redoButton,
+                          &leftPanelButton, &rightPanelButton, &bottomPanelButton })
         addAndMakeVisible (button);
 
     positionLabel.setFont (fonts::digits());
@@ -61,10 +66,11 @@ TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlaybac
     startTimerHz (30);
 }
 
-void TransportBar::setPanelsShown (bool left, bool right)
+void TransportBar::setPanelsShown (bool left, bool right, bool bottom)
 {
     leftPanelButton.setToggleState (left, juce::dontSendNotification);
     rightPanelButton.setToggleState (right, juce::dontSendNotification);
+    bottomPanelButton.setToggleState (bottom, juce::dontSendNotification);
 }
 
 void TransportBar::paint (juce::Graphics& g)
@@ -88,6 +94,7 @@ void TransportBar::resized()
     placeFromLeft (leftPanelButton, buttonWidth, 20);
     placeFromLeft (playButton, buttonWidth, 6);
     placeFromLeft (stopButton, buttonWidth, 6);
+    placeFromLeft (recordButton, buttonWidth, 6);
     placeFromLeft (loopButton, buttonWidth, 14);
     placeFromLeft (positionLabel, 170, 10);
     placeFromLeft (tempoLabel, 90, 10);
@@ -95,6 +102,8 @@ void TransportBar::resized()
     placeFromLeft (redoButton, buttonWidth, 0);
 
     rightPanelButton.setBounds (area.removeFromRight (buttonWidth));
+    area.removeFromRight (6);
+    bottomPanelButton.setBounds (area.removeFromRight (buttonWidth));
 }
 
 // Everything shown is read back from the Edit, so the bar cannot disagree with it
@@ -104,6 +113,7 @@ void TransportBar::timerCallback()
     auto& transport = edit.getTransport();
 
     playButton.setToggleState (transport.isPlaying(), juce::dontSendNotification);
+    recordButton.setToggleState (transport.isRecording(), juce::dontSendNotification);
     loopButton.setToggleState (transport.looping, juce::dontSendNotification);
     undoButton.setEnabled (commands.canUndo());
     redoButton.setEnabled (commands.canRedo());

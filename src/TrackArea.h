@@ -1,9 +1,10 @@
 #pragma once
 
+#include "AutomationLane.h"
 #include "ClipComponent.h"
 #include "EditCommands.h"
 
-/** The lanes and the clips on them. Handles selecting, dragging, trimming and dropped
+/** The lanes, the clips on them and the automation below them. Handles selecting, dragging, trimming and dropped
     files.
 
     A drag is only drawn until the mouse is let go. Then it changes the Edit once, so it
@@ -11,13 +12,14 @@
 */
 class TrackArea final : public juce::Component,
                         public juce::FileDragAndDropTarget,
-                        private juce::ChangeListener
+                        private juce::ChangeListener,
+                        private juce::Timer
 {
 public:
     TrackArea (EditCommands&, const TimelineScale&);
     ~TrackArea() override;
 
-    /** Makes the clips match the Edit. */
+    /** Makes the clips and automation lanes match the Edit. */
     void refresh();
 
     /** Places the clips again after scrolling or zooming. */
@@ -29,13 +31,18 @@ public:
     /** Called with a message if dropped files cannot be used. */
     std::function<void (const juce::String&)> onImportError;
 
+    /** Called when a MIDI clip is added or double-clicked, with the clip selected. */
+    std::function<void()> onEditNotes;
+
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override                                 { layOutClips(); }
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
     bool isInterestedInFileDrag (const juce::StringArray&) override;
@@ -58,7 +65,9 @@ private:
     };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
 
+    void refreshAutomationLanes();
     ClipComponent* findClipComponent (juce::Component*) const;
     DragType getDragTypeAt (const ClipComponent&, juce::Point<int>) const;
     void beginDrag (ClipComponent&, DragType);
@@ -70,11 +79,13 @@ private:
     const TimelineScale& scale;
 
     juce::OwnedArray<ClipComponent> clips;
+    juce::OwnedArray<AutomationLane> automationLanes;
     ClipComponent* grabbed = nullptr;
     Drag drag;
     bool selectOnlyOnMouseUp = false;
 
     int dropTrackIndex = -1, dropX = 0;
+    bool isShowingRecording = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackArea)
 };

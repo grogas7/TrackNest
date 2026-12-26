@@ -68,18 +68,18 @@ void PluginScanner::setCurrentPlugin (const juce::String& name)
     sendChangeMessage();
 }
 
-juce::Array<juce::PluginDescription> PluginScanner::getEffects() const
+juce::Array<juce::PluginDescription> PluginScanner::getPlugins (bool instruments) const
 {
-    juce::Array<juce::PluginDescription> effects;
+    juce::Array<juce::PluginDescription> plugins;
 
     for (const auto& type : engine.getPluginManager().knownPluginList.getTypes())
-        if (type.pluginFormatName == kFormatName && ! type.isInstrument)
-            effects.add (type);
+        if (type.pluginFormatName == kFormatName && type.isInstrument == instruments)
+            plugins.add (type);
 
-    std::sort (effects.begin(), effects.end(),
+    std::sort (plugins.begin(), plugins.end(),
                [] (const auto& a, const auto& b) { return a.name.compareNatural (b.name) < 0; });
 
-    return effects;
+    return plugins;
 }
 
 int PluginScanner::getNumFailed() const

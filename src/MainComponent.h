@@ -2,6 +2,9 @@
 
 #include "DevicePanel.h"
 #include "EditCommands.h"
+#include "KeyboardPanel.h"
+#include "MixerPanel.h"
+#include "PianoRoll.h"
 #include "PlaybackSession.h"
 #include "PluginPanel.h"
 #include "TimelineView.h"
@@ -10,7 +13,8 @@
 /** Lays out the window and turns menus and shortcuts into commands.
 
     Menu and transport bar across the top; then, side by side with draggable dividers,
-    the browser, the timeline and the inspector.
+    the browser, the timeline and the inspector. The mixer, piano roll and on-screen
+    keyboard are in tabs below the first two.
 */
 class MainComponent final : public juce::Component,
                             public juce::ApplicationCommandTarget,
@@ -40,7 +44,21 @@ private:
     void insertTestTone();
     void importFiles (const juce::Array<juce::File>&);
     static void showError (const juce::String&);
-    void setPanelsShown (bool left, bool right);
+    struct ShownPanels
+    {
+        bool left = true, right = true, bottom = true;
+    };
+
+    void setPanelsShown (ShownPanels);
+    void showPlugins();
+
+    // In the order they are added.
+    enum BottomTab { mixerTab, pianoRollTab, keyboardTab };
+
+    void showBottomTab (BottomTab);
+    void toggleBottomTab (BottomTab);
+    bool isBottomTabShown (BottomTab) const;
+    void toggleRecording();
 
     PlaybackSession& session;
     EditCommands commands;
@@ -52,11 +70,17 @@ private:
     TimelineView timeline;
     PluginPanel pluginPanel;
     DevicePanel devicePanel;
-    juce::TabbedComponent inspector { juce::TabbedButtonBar::TabsAtTop };
+    MixerPanel mixer;
+    PianoRoll pianoRoll;
+    KeyboardPanel keyboard;
+    juce::TabbedComponent inspector { juce::TabbedButtonBar::TabsAtTop },
+                          bottomPanel { juce::TabbedButtonBar::TabsAtTop };
 
-    bool isLeftShown = true, isRightShown = true;
+    ShownPanels shown;
     juce::StretchableLayoutManager columns;
     juce::StretchableLayoutResizerBar leftDivider { &columns, 1, true }, rightDivider { &columns, 3, true };
+    juce::StretchableLayoutManager rows;
+    juce::StretchableLayoutResizerBar bottomDivider { &rows, 1, false };
 
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::TooltipWindow tooltipWindow { this };

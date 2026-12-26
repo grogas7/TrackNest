@@ -1,6 +1,7 @@
 #include "TimelineView.h"
 
 #include "DarkLookAndFeel.h"
+#include "TrackRows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,9 +83,9 @@ private:
 //==============================================================================
 TimelineView::TimelineView (EditCommands& c)
     : commands (c),
-      editState (c.getEdit().state),
       ruler (c.getEdit().getTransport(), scale),
-      trackArea (c, scale)
+      trackArea (c, scale),
+      watcher (c.getEdit(), [this] { refresh(); })
 {
     tracksLabel.setText ("Tracks", juce::dontSendNotification);
     tracksLabel.setFont (fonts::body());
@@ -103,6 +104,12 @@ TimelineView::TimelineView (EditCommands& c)
             onImportError (message);
     };
 
+    trackArea.onEditNotes = [this]
+    {
+        if (onEditNotes != nullptr)
+            onEditNotes();
+    };
+
     content.addAndMakeVisible (trackArea);
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (true, false);
@@ -116,15 +123,13 @@ TimelineView::TimelineView (EditCommands& c)
                                            [this] (te::TimePosition time) { scrollTo (time.inSeconds()); });
     addAndMakeVisible (*playhead);
 
-    editState.addListener (this);
     commands.addChangeListener (this);
-    handleAsyncUpdate();
+    refresh();
 }
 
 TimelineView::~TimelineView()
 {
     commands.removeChangeListener (this);
-    editState.removeListener (this);
     scrollBar.removeListener (this);
 }
 
@@ -156,7 +161,8 @@ void TimelineView::resized()
 
 void TimelineView::layOutTracks()
 {
-    const auto tracksHeight = headers.size() * metrics::trackHeight;
+    const TrackRows rows (commands.getTracks());
+    const auto tracksHeight = rows.getTotalHeight();
 
     // At least as tall as the view, so files can be dropped below the last track.
     const auto height = juce::jmax (viewport.getHeight(), tracksHeight + metrics::trackHeight / 2);
@@ -166,24 +172,18 @@ void TimelineView::layOutTracks()
     trackArea.setBounds (content.getLocalBounds().withTrimmedLeft (metrics::trackHeaderWidth));
 
     for (int i = 0; i < headers.size(); ++i)
-        headers[i]->setBounds (0, i * metrics::trackHeight, metrics::trackHeaderWidth, metrics::trackHeight);
+        headers[i]->setBounds (0, rows.getTop (i), metrics::trackHeaderWidth, metrics::trackHeight);
+
+    int laneIndex = 0;
+
+    for (int i = 0; i < headers.size(); ++i)
+        for (int y = rows.getTop (i) + metrics::trackHeight; y < rows.getTop (i + 1) && laneIndex < laneHeaders.size();
+             y += metrics::automationLaneHeight)
+            laneHeaders[laneIndex++]->setBounds (0, y, metrics::trackHeaderWidth, metrics::automationLaneHeight);
 }
 
 //==============================================================================
-void TimelineView::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier&)
-{
-    treeChanged (tree);
-}
-
-// The transport writes its position to the Edit many times a second, and plugins can
-// write a lot too. Neither changes what is drawn here.
-void TimelineView::treeChanged (const juce::ValueTree& tree)
-{
-    if (! tree.hasType (te::IDs::TRANSPORT))
-        triggerAsyncUpdate();
-}
-
-void TimelineView::handleAsyncUpdate()
+void TimelineView::refresh()
 {
     const auto tracks = commands.getTracks();
 
@@ -201,11 +201,29 @@ void TimelineView::handleAsyncUpdate()
                 if (onShowPlugins != nullptr)
                     onShowPlugins();
             })));
-
-        layOutTracks();
     }
 
+    juce::Array<std::pair<te::AudioTrack*, te::AutomatableParameter*>> lanes;
+
+    for (auto* track : tracks)
+        for (auto* parameter : automation::getShownLanes (*track))
+            lanes.add ({ track, parameter });
+
+    if (! std::equal (lanes.begin(), lanes.end(), laneHeaders.begin(), laneHeaders.end(),
+                      [] (const auto& lane, auto* header) { return &header->getParameter() == lane.second; }))
+    {
+        laneHeaders.clear();
+
+        for (const auto& [track, parameter] : lanes)
+            content.addAndMakeVisible (laneHeaders.add (new AutomationLaneHeader (commands, *track, *parameter)));
+    }
+
+    layOutTracks();
+
     for (auto* header : headers)
+        header->refresh();
+
+    for (auto* header : laneHeaders)
         header->refresh();
 
     trackArea.refresh();

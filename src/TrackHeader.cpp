@@ -1,16 +1,18 @@
 #include "TrackHeader.h"
 
+#include "Automation.h"
 #include "DarkLookAndFeel.h"
+#include "MidiInputs.h"
+#include "PluginChain.h"
+#include "Routing.h"
 
 namespace te = tracktion;
 
 TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void()> showPlugins)
     : commands (c),
-      track (&t)
+      track (&t),
+      gain (c)
 {
-    if (auto* plugin = track->getVolumePlugin())
-        volume = plugin->volParam;
-
     name.setFont (fonts::body());
     name.setEditable (false, true);
     name.setTooltip ("Double-click to rename");
@@ -27,6 +29,19 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
     soloButton.setTooltip ("Solo");
     soloButton.setTitle ("Solo");
     soloButton.onClick = [this] { commands.setSoloed (*track, ! track->isSolo (false)); };
+
+    armButton.setTooltip ("Arm for recording MIDI only, and play this track from the keyboard");
+    armButton.setTitle ("Arm");
+    armButton.setColour (juce::TextButton::buttonOnColourId, palette::record);
+    armButton.onClick = [this]
+    {
+        commands.setCurrentTrack (*track);
+        midiInputs::setArmed (*track, ! midiInputs::isArmed (*track));
+    };
+
+    automationButton.setTooltip ("Show automation lanes");
+    automationButton.setTitle ("Automation");
+    automationButton.onClick = [this] { showAutomationMenu(); };
 
     pluginsButton.setTooltip ("Show this track's plugins");
     pluginsButton.onClick = [this, showPlugins = std::move (showPlugins)]
@@ -45,26 +60,20 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
         });
     };
 
-    for (juce::Button* button : { (juce::Button*) &muteButton, (juce::Button*) &soloButton,
-                                  (juce::Button*) &pluginsButton, (juce::Button*) &removeButton })
+    for (juce::Button* button : { (juce::Button*) &muteButton, (juce::Button*) &soloButton, (juce::Button*) &armButton,
+                                  (juce::Button*) &automationButton, (juce::Button*) &pluginsButton, (juce::Button*) &removeButton })
     {
         button->setWantsKeyboardFocus (false);
         button->setMouseClickGrabsKeyboardFocus (false);
         addAndMakeVisible (button);
     }
 
-    // The slider works in fader positions, which give the useful range the most room.
     gain.setSliderStyle (juce::Slider::LinearHorizontal);
-    gain.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-    gain.setRange (0.0, 1.0);
-    gain.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
-    gain.setScrollWheelEnabled (false);
-    gain.setTitle ("Gain");
-    gain.setEnabled (volume != nullptr);
-    gain.onDragStart = [this] { commands.beginGainChange (*track); volume->parameterChangeGestureBegin(); };
-    gain.onDragEnd = [this] { volume->parameterChangeGestureEnd(); };
-    gain.onValueChange = [this] { volume->setParameter ((float) gain.getValue(), juce::sendNotification); };
+    gain.onDisplayChange = [this] { gainText.setText (gain.getValueText(), juce::dontSendNotification); };
     addAndMakeVisible (gain);
+
+    // A return track gets its sound from other tracks.
+    armButton.setVisible (! routing::isReturn (*track));
 
     gainText.setFont (fonts::caption());
     gainText.setColour (juce::Label::textColourId, palette::mutedText);
@@ -73,16 +82,10 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
     gainText.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (gainText);
 
-    if (volume != nullptr)
-        volume->addListener (this);
+    if (auto* plugin = track->getVolumePlugin())
+        gain.setParameter (plugin->volParam);
 
     refresh();
-}
-
-TrackHeader::~TrackHeader()
-{
-    if (volume != nullptr)
-        volume->removeListener (this);
 }
 
 void TrackHeader::refresh()
@@ -91,22 +94,73 @@ void TrackHeader::refresh()
     muteButton.setToggleState (track->isMuted (false), juce::dontSendNotification);
     soloButton.setToggleState (track->isSolo (false), juce::dontSendNotification);
 
-    const auto numPlugins = track->pluginList.getPluginsOfType<te::ExternalPlugin>().size();
+    armButton.setToggleState (midiInputs::isArmed (*track), juce::dontSendNotification);
+
+    const auto numPlugins = pluginChain::getUserPlugins (*track).size();
     pluginsButton.setButtonText ("FX " + juce::String (numPlugins));
     pluginsButton.setToggleState (numPlugins > 0, juce::dontSendNotification);
 
-    refreshGain();
+    const auto isAutomated = [this]
+    {
+        for (auto* plugin : track->pluginList)
+            for (auto* parameter : plugin->getAutomatableParameters())
+                if (automation::hasPoints (*parameter))
+                    return true;
+
+        return false;
+    };
+
+    automationButton.setToggleState (isAutomated(), juce::dontSendNotification);
     repaint();
 }
 
-void TrackHeader::refreshGain()
+void TrackHeader::showAutomationMenu()
 {
-    if (volume == nullptr)
-        return;
+    auto offered = std::make_shared<juce::ReferenceCountedArray<te::AutomatableParameter>>();
 
-    gain.setValue (volume->getCurrentValue(), juce::dontSendNotification);
-    gainText.setText (juce::Decibels::toString (te::volumeFaderPositionToDB (volume->getCurrentValue()), 1, -90.0f),
-                      juce::dontSendNotification);
+    // The ones with a lane are ticked. A star marks those with points, shown or not.
+    const auto addItem = [&] (juce::PopupMenu& menu, te::AutomatableParameter& parameter)
+    {
+        offered->add (&parameter);
+        menu.addItem (offered->size(), automation::getName (parameter) + (automation::hasPoints (parameter) ? " *" : ""),
+                      true, automation::isLaneShown (*track, parameter));
+    };
+
+    juce::PopupMenu menu;
+
+    for (auto* parameter : automation::getMixerParameters (*track))
+        addItem (menu, *parameter);
+
+    for (auto* plugin : pluginChain::getUserPlugins (*track))
+    {
+        constexpr int perMenu = 30;
+        const auto parameters = pluginChain::getParameters (*plugin);
+        juce::PopupMenu pluginMenu;
+
+        for (int start = 0; start < parameters.size(); start += perMenu)
+        {
+            const auto end = juce::jmin (start + perMenu, parameters.size());
+            juce::PopupMenu part;
+
+            for (int i = start; i < end; ++i)
+                addItem (parameters.size() > perMenu ? part : pluginMenu, *parameters[i]);
+
+            if (parameters.size() > perMenu)
+                pluginMenu.addSubMenu (juce::String (start + 1) + " to " + juce::String (end), part);
+        }
+
+        menu.addSubMenu (plugin->getName(), pluginMenu, ! parameters.isEmpty());
+    }
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (automationButton),
+                        [safeThis = SafePointer (this), offered] (int result)
+    {
+        if (safeThis == nullptr || result == 0)
+            return;
+
+        auto& parameter = *(*offered)[result - 1];
+        automation::setLaneShown (*safeThis->track, parameter, ! automation::isLaneShown (*safeThis->track, parameter));
+    });
 }
 
 void TrackHeader::paint (juce::Graphics& g)
@@ -115,9 +169,9 @@ void TrackHeader::paint (juce::Graphics& g)
 
     g.fillAll (isCurrent ? palette::control : palette::panel);
 
-    if (isCurrent)
+    if (isCurrent || routing::isReturn (*track))
     {
-        g.setColour (palette::accent);
+        g.setColour (isCurrent ? palette::accent : palette::bus);
         g.fillRect (0, 0, 3, getHeight());
     }
 
@@ -139,6 +193,10 @@ void TrackHeader::resized()
     muteButton.setBounds (buttons.removeFromLeft (28));
     buttons.removeFromLeft (4);
     soloButton.setBounds (buttons.removeFromLeft (28));
+    buttons.removeFromLeft (4);
+    armButton.setBounds (buttons.removeFromLeft (28));
+    buttons.removeFromLeft (4);
+    automationButton.setBounds (buttons.removeFromLeft (28));
     buttons.removeFromLeft (4);
     pluginsButton.setBounds (buttons.removeFromLeft (52));
 

@@ -14,6 +14,9 @@ namespace palette
     inline const juce::Colour accent      { 0xff3fa7b5 };
     inline const juce::Colour onAccent    { 0xff0d1416 };
     inline const juce::Colour warning     { 0xffe0a458 };
+    inline const juce::Colour record      { 0xffd9534f };
+    inline const juce::Colour bus         { 0xff9a87d8 };
+    inline const juce::Colour meter       { 0xff5bb974 };
 }
 
 /** Sizes shared between components, in pixels. */
@@ -25,6 +28,8 @@ namespace metrics
     inline constexpr int splitterWidth      = 5;
     inline constexpr int trackHeight        = 84;
     inline constexpr int trackHeaderWidth   = 200;
+    inline constexpr int channelStripWidth  = 112;
+    inline constexpr int automationLaneHeight = 60;
     inline constexpr float cornerSize       = 4.0f;
 }
 

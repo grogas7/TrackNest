@@ -51,6 +51,7 @@ DevicePanel::DevicePanel (AudioDeviceSettings& s)
         const auto isNone = input.box.getSelectedId() == kNoInputId;
         showResult (settings.setInputDevice (isNone ? juce::String() : input.box.getText()));
     });
+    input.label.setText ("Input (measures latency only, not recorded yet)", juce::dontSendNotification);
     addRow (sampleRate, "Sample rate", [this] { showResult (settings.setSampleRate (sampleRate.box.getSelectedId())); });
     addRow (bufferSize, "Buffer size", [this] { showResult (settings.setBufferSize (bufferSize.box.getSelectedId())); });
 

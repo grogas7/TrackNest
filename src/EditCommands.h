@@ -23,6 +23,7 @@ public:
     tracktion::SelectionManager& getSelection()         { return selection; }
 
     //==============================================================================
+    // Not possible while recording, which would lose what is being recorded.
     void undo();
     void redo();
     bool canUndo() const;
@@ -31,6 +32,10 @@ public:
     /** Runs a change to the Edit as one undoable step. */
     void perform (const juce::String& name, const std::function<void()>& change);
 
+    /** Call before moving a parameter, to make one step of everything until the next one.
+        Tracktion keeps no undo history for the parameters of VST3 plugins.
+    */
+    void beginParameterChange (tracktion::AutomatableParameter&);
 
     //==============================================================================
     /** The track that imports, pastes and plugins go to. Null if there are none. */
@@ -44,12 +49,26 @@ public:
     void setMuted (tracktion::AudioTrack&, bool);
     void setSoloed (tracktion::AudioTrack&, bool);
 
-    /** Call before moving a track's volume parameter, to make one step of the whole drag. */
+    /** beginParameterChange() for a track's volume. */
     void beginGainChange (tracktion::AudioTrack&);
 
     /** Plugins keep their settings if the removal is undone. */
-    void removePlugin (tracktion::ExternalPlugin&);
-    void setPluginBypassed (tracktion::ExternalPlugin&, bool);
+    void removePlugin (tracktion::Plugin&);
+    void setPluginBypassed (tracktion::Plugin&, bool);
+
+    //==============================================================================
+    /** Adds a track that sends and outputs can go to. It keeps sounding when another
+        track is soloed, or the solo would be without its effects.
+    */
+    tracktion::AudioTrack* addReturnTrack();
+
+    /** To the master if there is no track given. Refuses one that would cause feedback. */
+    bool setOutput (tracktion::AudioTrack&, tracktion::AudioTrack* destination);
+
+    /** Refuses a send that would cause feedback, or a second one to the same return. */
+    bool addSend (tracktion::AudioTrack&, tracktion::AudioTrack& toReturn);
+    void removeSend (tracktion::AuxSendPlugin&);
+    void setPreFader (tracktion::AudioTrack&, tracktion::AuxSendPlugin&, bool);
 
     //==============================================================================
     /** Puts the files one after another. With no track, a new one is added.
@@ -72,6 +91,9 @@ public:
 
     /** The furthest each edge can go. */
     static tracktion::TimeRange getTrimLimits (tracktion::Clip&);
+
+    /** An empty clip to draw notes in, shortened if another clip follows. Selects it. */
+    tracktion::MidiClip* insertMidiClip (tracktion::AudioTrack&, tracktion::TimePosition);
 
     /** Splits the selected clips, or those on the current track if none are selected. */
     void splitAtPlayhead();
@@ -103,9 +125,8 @@ private:
     void insertCopies (const std::vector<CopiedClip>&, tracktion::TimeDuration timeOffset, int trackOffset);
     tracktion::AudioTrack* insertTrackAtEnd();
     void undoOrRedo (const std::function<void()>&);
-    void updateGainsFromEdit();
     void selectClips (const juce::Array<tracktion::EditItemID>&);
-    static void storePluginState (tracktion::ExternalPlugin&);
+    static void storePluginState (tracktion::Plugin&);
 
     tracktion::Edit& edit;
     tracktion::SelectionManager selection;

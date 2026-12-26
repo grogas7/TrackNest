@@ -1,6 +1,8 @@
 #pragma once
 
 #include "AudioDeviceSettings.h"
+#include "MidiInputs.h"
+#include "MidiRecorder.h"
 #include "PluginScanner.h"
 
 #include <tracktion_engine/tracktion_engine.h>
@@ -21,10 +23,17 @@ public:
 
     void togglePlayback();
 
-    /** Loads a plugin and puts it at the end of the track's chain. If it fails to
-        load, the track is left alone. Blocks while the plugin starts up.
+    /** Starts recording MIDI, or stops it and keeps playing. */
+    juce::Result toggleRecording();
+
+    /** Loads a plugin and puts it at the end of the track's chain, or at the start if it
+        is an instrument. If it fails to load, the track is left alone. Blocks while the
+        plugin starts up.
     */
     juce::Result addPlugin (tracktion::AudioTrack&, const juce::PluginDescription&);
+
+    /** Tracktion's own synth, so that MIDI can be heard without any plugins installed. */
+    void addBuiltInSynth (tracktion::AudioTrack&);
 
     /** A 440 Hz WAV for quick checks, written the first time it is asked for. */
     juce::Result getTestTone (juce::File& result) const;
@@ -36,8 +45,10 @@ public:
     tracktion::Edit& getEdit()                  { return *edit; }
     AudioDeviceSettings& getAudioDevice()       { return audioDevice; }
     PluginScanner& getPluginScanner()           { return pluginScanner; }
+    MidiRecorder& getRecorder()                 { return *recorder; }
 
 private:
+    void insertPlugin (tracktion::AudioTrack&, tracktion::Plugin::Ptr, bool isInstrument);
     void leaveWindowsSynthClosed();
 
     // The others refer to the engine, so it must be declared first.
@@ -45,6 +56,8 @@ private:
     AudioDeviceSettings audioDevice { engine };
     PluginScanner pluginScanner { engine };
     std::unique_ptr<tracktion::Edit> edit;
+    std::unique_ptr<MidiRecorder> recorder;
+    std::unique_ptr<MidiDeviceWatcher> midiDeviceWatcher;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlaybackSession)
 };

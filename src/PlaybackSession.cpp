@@ -1,6 +1,7 @@
 #include "PlaybackSession.h"
 
 #include "Log.h"
+#include "PluginChain.h"
 #include "PluginWindow.h"
 #include "TestTone.h"
 
@@ -19,8 +20,8 @@ public:
 } // namespace
 
 // Constructing the Engine also opens the audio devices. Inputs are opened too,
-// because without one there is no input latency to report. Nothing is recorded or
-// monitored: no input is assigned to a track.
+// because without one there is no input latency to report. No audio is recorded or
+// monitored: only MIDI inputs are assigned to tracks.
 PlaybackSession::PlaybackSession()
     : engine (JUCE_APPLICATION_NAME_STRING,
               std::make_unique<PluginWindowProvider>(),
@@ -31,9 +32,10 @@ PlaybackSession::PlaybackSession()
 
     leaveWindowsSynthClosed();
 
-    // Tracktion leaves its first MIDI scan until 4 s after startup, and applying the
-    // result rebuilds the playback graph, which stops the transport. Asking for the
-    // scan now gets it done before anyone can press play.
+    // Tracktion looks for MIDI devices every 4 s, and applying a change rebuilds the
+    // playback graph, which stops the transport. So switch that off, scan once now,
+    // before anyone can press play, and leave later changes to MidiDeviceWatcher.
+    engine.getDeviceManager().setMidiDeviceScanIntervalSeconds (0);
     engine.getDeviceManager().rescanMidiDeviceList();
 
     edit = te::Edit::createSingleTrackEdit (engine);
@@ -46,6 +48,9 @@ PlaybackSession::PlaybackSession()
     // prepared as they are added, instead of holding up the start of playback.
     edit->getTransport().ensureContextAllocated();
 
+    recorder = std::make_unique<MidiRecorder> (*edit);
+    midiDeviceWatcher = std::make_unique<MidiDeviceWatcher> (*edit);
+
     // The starting tracks are not something to undo.
     edit->getUndoManager().clearUndoHistory();
 
@@ -55,6 +60,8 @@ PlaybackSession::PlaybackSession()
 PlaybackSession::~PlaybackSession()
 {
     edit->getTransport().stop (false, true);
+    midiDeviceWatcher.reset();
+    recorder.reset();
     edit.reset();
     logMessage ("Edit destroyed, closing audio device and engine");
 }
@@ -100,6 +107,28 @@ void PlaybackSession::togglePlayback()
     logPluginLatency();
 }
 
+juce::Result PlaybackSession::toggleRecording()
+{
+    if (! recorder->isRecording())
+        return recorder->start();
+
+    recorder->stop();
+    return juce::Result::ok();
+}
+
+void PlaybackSession::insertPlugin (te::AudioTrack& track, te::Plugin::Ptr plugin, bool isInstrument)
+{
+    edit->getUndoManager().beginNewTransaction ("Add " + plugin->getName());
+    track.pluginList.insertPlugin (plugin, pluginChain::getInsertIndex (track, isInstrument), nullptr);
+    edit->getUndoManager().beginNewTransaction();
+}
+
+void PlaybackSession::addBuiltInSynth (te::AudioTrack& track)
+{
+    insertPlugin (track, edit->getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}), true);
+    logMessage ("Added the built-in synth to " + track.getName());
+}
+
 juce::Result PlaybackSession::addPlugin (te::AudioTrack& track, const juce::PluginDescription& description)
 {
     const auto startTime = juce::Time::getMillisecondCounter();
@@ -132,11 +161,7 @@ juce::Result PlaybackSession::addPlugin (te::AudioTrack& track, const juce::Plug
         return juce::Result::fail ("Could not load " + description.name + ". " + reason);
     }
 
-    // The track's own volume and level meter stay at the end.
-    auto& chain = track.pluginList;
-    edit->getUndoManager().beginNewTransaction ("Add " + description.name);
-    chain.insertPlugin (plugin, chain.getPluginsOfType<te::ExternalPlugin>().size(), nullptr);
-    edit->getUndoManager().beginNewTransaction();
+    insertPlugin (track, plugin, description.isInstrument);
 
     logMessage ("Loaded " + description.pluginFormatName + " " + description.name + " " + description.version
                 + " on " + track.getName() + " in "

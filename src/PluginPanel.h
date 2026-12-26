@@ -29,7 +29,7 @@ private:
     void refreshScanStatus();
     void showAddMenu();
     void addPlugin (const juce::PluginDescription&);
-    void select (tracktion::ExternalPlugin*);
+    void select (tracktion::Plugin*);
 
     PlaybackSession& session;
     EditCommands& commands;
@@ -41,7 +41,7 @@ private:
     juce::Label title, status, latency;
     juce::TextButton addButton { "Add plugin" }, scanButton { "Rescan" };
     juce::OwnedArray<Strip> strips;
-    tracktion::ExternalPlugin* selected = nullptr;
+    tracktion::Plugin* selected = nullptr;
     bool isShowingScanProgress = true;
     int loggedLatency = 0;
     ParameterPanel parameterPanel;

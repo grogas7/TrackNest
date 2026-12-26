@@ -1,6 +1,9 @@
 #include "ParameterPanel.h"
 
+#include "Automation.h"
 #include "DarkLookAndFeel.h"
+#include "ParameterSlider.h"
+#include "PluginChain.h"
 
 namespace te = tracktion;
 
@@ -8,11 +11,11 @@ namespace te = tracktion;
 /** One parameter. The list reuses rows as it scrolls, so a row can be moved from
     one parameter to another.
 */
-class ParameterPanel::Row final : public juce::Component,
-                                  private te::AutomatableParameter::Listener
+class ParameterPanel::Row final : public juce::Component
 {
 public:
-    Row()
+    explicit Row (EditCommands& commands)
+        : slider (commands)
     {
         name.setColour (juce::Label::textColourId, palette::text);
         value.setColour (juce::Label::textColourId, palette::mutedText);
@@ -26,71 +29,49 @@ public:
         }
 
         slider.setSliderStyle (juce::Slider::LinearHorizontal);
-        slider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-        slider.setScrollWheelEnabled (false);
-
-        // Tracktion passes the value on to the plugin. The gesture calls tell it, and
-        // the plugin, where one drag starts and ends.
-        slider.onValueChange = [this] { parameter->setNormalisedParameter ((float) slider.getValue(), juce::sendNotification); };
-        slider.onDragStart = [this] { parameter->parameterChangeGestureBegin(); };
-        slider.onDragEnd = [this] { parameter->parameterChangeGestureEnd(); };
+        slider.onDisplayChange = [this] { value.setText (slider.getValueText(), juce::dontSendNotification); };
         addAndMakeVisible (slider);
-    }
 
-    ~Row() override
-    {
-        setParameter (nullptr);
-    }
-
-    void setParameter (te::AutomatableParameter::Ptr newParameter)
-    {
-        if (parameter == newParameter)
-            return;
-
-        if (parameter != nullptr)
-            parameter->removeListener (this);
-
-        parameter = std::move (newParameter);
-
-        if (parameter != nullptr)
+        automationButton.setTooltip ("Show or hide its automation lane");
+        automationButton.setTitle ("Automation");
+        automationButton.setWantsKeyboardFocus (false);
+        automationButton.setMouseClickGrabsKeyboardFocus (false);
+        automationButton.onClick = [this]
         {
-            parameter->addListener (this);
-            name.setText (parameter->getParameterName(), juce::dontSendNotification);
-            slider.setRange (0.0, 1.0);
-            slider.setTitle (parameter->getParameterName());
-            refresh();
-        }
+            if (auto* parameter = slider.getParameter())
+                if (auto* track = dynamic_cast<te::AudioTrack*> (parameter->getTrack()))
+                    automation::setLaneShown (*track, *parameter, ! automation::isLaneShown (*track, *parameter));
+        };
+        addAndMakeVisible (automationButton);
+    }
+
+    void setParameter (te::AutomatableParameter::Ptr parameter)
+    {
+        name.setText (parameter != nullptr ? parameter->getParameterName() : juce::String(), juce::dontSendNotification);
+        slider.setParameter (std::move (parameter));
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (10, 0);
+        automationButton.setBounds (area.removeFromRight (22).withSizeKeepingCentre (22, 20));
+        area.removeFromRight (6);
         name.setBounds (area.removeFromLeft (area.getWidth() * 2 / 5));
         value.setBounds (area.removeFromRight (area.getWidth() * 2 / 5));
         slider.setBounds (area.reduced (6, 0));
     }
 
 private:
-    void refresh()
-    {
-        slider.setValue (parameter->getCurrentNormalisedValue(), juce::dontSendNotification);
-        value.setText (parameter->getCurrentValueAsStringWithLabel(), juce::dontSendNotification);
-    }
-
-    // Reached for every change, whether made here, in the plugin's own window or by
-    // the plugin itself. Tracktion delivers it on the message thread.
-    void currentValueChanged (te::AutomatableParameter&) override    { refresh(); }
-    void curveHasChanged (te::AutomatableParameter&) override        {}
-
-    te::AutomatableParameter::Ptr parameter;
     juce::Label name, value;
-    juce::Slider slider;
+    ParameterSlider slider;
+    juce::TextButton automationButton { "A" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Row)
 };
 
 //==============================================================================
-ParameterPanel::ParameterPanel()
+ParameterPanel::ParameterPanel (EditCommands& c)
+    : commands (c)
 {
     title.setFont (fonts::caption());
     title.setColour (juce::Label::textColourId, palette::mutedText);
@@ -105,7 +86,7 @@ ParameterPanel::ParameterPanel()
     setPlugin (nullptr);
 }
 
-void ParameterPanel::setPlugin (te::ExternalPlugin* plugin)
+void ParameterPanel::setPlugin (te::Plugin* plugin)
 {
     parameters.clear();
 
@@ -115,12 +96,8 @@ void ParameterPanel::setPlugin (te::ExternalPlugin* plugin)
     }
     else
     {
-        for (auto* parameter : plugin->getAutomatableParameters())
-        {
-            // Tracktion's own dry and wet levels, which are not the plugin's.
-            if (parameter != plugin->dryGain.get() && parameter != plugin->wetGain.get())
-                parameters.add (parameter);
-        }
+        for (auto* parameter : pluginChain::getParameters (*plugin))
+            parameters.add (parameter);
 
         title.setText (plugin->getName() + ": " + juce::String (parameters.size()) + " parameters",
                        juce::dontSendNotification);
@@ -150,7 +127,7 @@ juce::Component* ParameterPanel::refreshComponentForRow (int index, bool, juce::
         return nullptr;
 
     if (dynamic_cast<Row*> (owned.get()) == nullptr)
-        owned = std::make_unique<Row>();
+        owned = std::make_unique<Row> (commands);
 
     static_cast<Row*> (owned.get())->setParameter (parameters[index]);
     return owned.release();

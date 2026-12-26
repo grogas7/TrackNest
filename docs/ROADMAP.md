@@ -130,13 +130,17 @@ Done when:
 
 ## M5 — Mixer, Routing & Automation
 
+Status: built and tested on Windows (2026-12-27), waiting for a check by eye and ear.
+macOS is not verified.
+
 Goal: Full mix workflow.
 
 Tasks:
 
 - Channel strips: volume, pan, mute, solo, master.
 
-- Sends/returns via `AuxTrack` / `BusTrack`.
+- Sends/returns via Tracktion's aux send and return plugins (it has no separate bus
+  track class).
 
 - Automation curves for mixer and plugin parameters.
 

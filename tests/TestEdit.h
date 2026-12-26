@@ -23,13 +23,21 @@ class TestEdit final
         bool autoInitialiseDeviceManager() override     { return false; }
     };
 
+    struct UI final : public tracktion::UIBehaviour
+    {
+        void runTaskWithProgressBar (tracktion::ThreadPoolJobWithProgress& task) override
+        {
+            while (task.runJob() == juce::ThreadPoolJob::jobNeedsRunningAgain) {}
+        }
+    };
+
     struct TemporaryFolder
     {
         TemporaryFolder()       { folder.createDirectory(); }
         ~TemporaryFolder()      { folder.deleteRecursively(); }
 
         juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                .getNonexistentChildFile ("DAW tests", {});
+                                .getChildFile ("DAW tests " + juce::Uuid().toString());
     };
 
     TemporaryFolder temporary;
@@ -58,10 +66,52 @@ public:
         edit->getTransport().setPosition (tracktion::TimePosition::fromSeconds (seconds));
     }
 
+    /** Plays the Edit into memory as fast as possible, through the same graph as real playback. */
+    juce::AudioBuffer<float> render()
+    {
+        const auto file = folder.getNonexistentChildFile ("render", ".wav");
+
+        // Renderer's simpler functions ignore mute and solo, as they are meant for freezing tracks.
+        tracktion::Renderer::Parameters parameters (*edit);
+        parameters.destFile = file;
+        parameters.audioFormat = edit->engine.getAudioFileFormatManager().getWavFormat();
+        parameters.bitDepth = 24;
+        parameters.useMasterPlugins = true;
+        parameters.checkNodesForAudio = false;
+        parameters.sampleRateForAudio = renderedSampleRate;
+        parameters.blockSizeForAudio = 512;
+        parameters.time = { tracktion::TimePosition(), edit->getLength() };
+        parameters.tracksToDo = tracktion::toBitSet (tracktion::getAllTracks (*edit));
+
+        if (tracktion::Renderer::renderToFile ({}, parameters) == juce::File())
+            return {};
+
+        juce::WavAudioFormat format;
+        const std::unique_ptr<juce::AudioFormatReader> reader (format.createReaderFor (file.createInputStream().release(), true));
+
+        if (reader == nullptr)
+            return {};
+
+        renderedSampleRate = reader->sampleRate;
+        juce::AudioBuffer<float> audio (2, (int) reader->lengthInSamples);
+        reader->read (&audio, 0, audio.getNumSamples(), 0, true, true);
+        return audio;
+    }
+
+    /** The highest level of a channel between two times, in decibels. */
+    float getPeakDb (const juce::AudioBuffer<float>& audio, double startSeconds, double endSeconds, int channel = 0) const
+    {
+        const auto start = juce::jlimit (0, audio.getNumSamples(), juce::roundToInt (startSeconds * renderedSampleRate));
+        const auto end = juce::jlimit (start, audio.getNumSamples(), juce::roundToInt (endSeconds * renderedSampleRate));
+        return juce::Decibels::gainToDecibels (audio.getMagnitude (channel, start, end - start));
+    }
+
+    double renderedSampleRate = 44100.0;
+
     juce::File folder { temporary.folder };
     juce::File tone { folder.getChildFile ("tone.wav") };
 
-    tracktion::Engine engine { std::make_unique<Storage> (folder), nullptr, std::make_unique<Behaviour>() };
+    tracktion::Engine engine { std::make_unique<Storage> (folder), std::make_unique<UI>(), std::make_unique<Behaviour>() };
     std::unique_ptr<tracktion::Edit> edit { tracktion::Edit::createSingleTrackEdit (engine) };
     EditCommands commands { *edit };
 };

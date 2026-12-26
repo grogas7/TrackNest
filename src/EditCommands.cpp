@@ -1,6 +1,8 @@
 #include "EditCommands.h"
 
+#include "Automation.h"
 #include "Log.h"
+#include "Routing.h"
 
 #include <algorithm>
 #include <limits>
@@ -11,6 +13,25 @@ namespace
 {
 
 const auto kMinClipLength = te::TimeDuration::fromSeconds (0.01);
+constexpr int kNewClipBars = 2;
+
+/** Notes which parts of the Edit have their properties changed while it exists. */
+struct PropertyChangeRecorder final : private juce::ValueTree::Listener
+{
+    explicit PropertyChangeRecorder (const juce::ValueTree& s) : state (s)      { state.addListener (this); }
+    ~PropertyChangeRecorder() override                                          { state.removeListener (this); }
+
+    bool hasChanged (const juce::ValueTree& tree) const                         { return changed.contains (tree); }
+
+private:
+    void valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier&) override
+    {
+        changed.addIfNotAlreadyThere (tree);
+    }
+
+    juce::ValueTree state;
+    juce::Array<juce::ValueTree> changed;
+};
 
 } // namespace
 
@@ -22,8 +43,8 @@ EditCommands::EditCommands (te::Edit& e)
 }
 
 //==============================================================================
-void EditCommands::undo()    { undoOrRedo ([this] { edit.undo(); }); }
-void EditCommands::redo()    { undoOrRedo ([this] { edit.redo(); }); }
+void EditCommands::undo()    { if (canUndo()) undoOrRedo ([this] { edit.undo(); }); }
+void EditCommands::redo()    { if (canRedo()) undoOrRedo ([this] { edit.redo(); }); }
 
 void EditCommands::undoOrRedo (const std::function<void()>& step)
 {
@@ -33,22 +54,29 @@ void EditCommands::undoOrRedo (const std::function<void()>& step)
     for (auto* clip : getSelectedClips())
         selected.add (clip->itemID);
 
+    const PropertyChangeRecorder changes (edit.state);
     step();
-    updateGainsFromEdit();
+
+    routing::refreshOutputs (edit);
+
+    // This restores the values stored in the Edit, but Tracktion leaves the live parameters
+    // where they were. Only those that did change may be updated: the stored value of any
+    // other can be one that automation left behind.
+    for (auto* plugin : te::getAllPlugins (edit, true))
+        if (changes.hasChanged (plugin->state))
+            for (auto* parameter : plugin->getAutomatableParameters())
+                // A single automation point moves with its parameter, which would be a new
+                // change and wipe out what could be redone.
+                if (parameter->getCurve().getNumPoints() != 1)
+                    parameter->updateFromAttachedValue();
+
+    automation::followCurves (edit);
+
     selectClips (selected);
 }
 
-// Undoing a gain change restores the value stored in the Edit, but Tracktion leaves the
-// live parameter where it was.
-void EditCommands::updateGainsFromEdit()
-{
-    for (auto* track : getTracks())
-        if (auto* volume = track->getVolumePlugin())
-            volume->volParam->updateFromAttachedValue();
-}
-
-bool EditCommands::canUndo() const  { return edit.getUndoManager().canUndo(); }
-bool EditCommands::canRedo() const  { return edit.getUndoManager().canRedo(); }
+bool EditCommands::canUndo() const  { return ! edit.getTransport().isRecording() && edit.getUndoManager().canUndo(); }
+bool EditCommands::canRedo() const  { return ! edit.getTransport().isRecording() && edit.getUndoManager().canRedo(); }
 
 void EditCommands::beginStep (const juce::String& name)
 {
@@ -103,11 +131,122 @@ void EditCommands::addTrack()
 
 void EditCommands::removeTrack (te::AudioTrack& track)
 {
-    for (auto* plugin : track.pluginList.getPluginsOfType<te::ExternalPlugin>())
+    for (auto* plugin : track.pluginList)
         storePluginState (*plugin);
 
-    perform ("Remove " + track.getName(), [&] { edit.deleteTrack (&track); });
+    edit.getTransport().stopIfRecording();
+
+    perform ("Remove " + track.getName(), [&]
+    {
+        // Whatever fed this track would go silent.
+        for (auto* other : getTracks())
+        {
+            if (other->getOutput().getDestinationTrack() == &track)
+                other->getOutput().setOutputToDefaultDevice (false);
+
+            if (auto* send = routing::findSend (*other, track))
+                send->removeFromParent();
+        }
+
+        edit.deleteTrack (&track);
+
+        // Outputs are stored as track numbers, which have now changed.
+        for (auto* other : getTracks())
+            other->getOutput().flushStateToValueTree();
+    });
+
     sendChangeMessage();
+}
+
+te::AudioTrack* EditCommands::addReturnTrack()
+{
+    te::AudioTrack* added = nullptr;
+
+    perform ("Add return track", [&]
+    {
+        const auto bus = routing::getFreeBusNumber (edit);
+        added = insertTrackAtEnd();
+
+        if (added == nullptr)
+            return;
+
+        added->setName ("Return " + juce::String (bus + 1));
+        added->state.setProperty (te::IDs::soloIsolate, true, &edit.getUndoManager());
+
+        auto input = te::createValueTree (te::IDs::PLUGIN,
+                                          te::IDs::type, te::AuxReturnPlugin::xmlTypeName,
+                                          te::IDs::busNum, bus);
+        added->pluginList.insertPlugin (input, 0);
+    });
+
+    if (added != nullptr)
+        setCurrentTrack (*added);
+
+    return added;
+}
+
+bool EditCommands::setOutput (te::AudioTrack& track, te::AudioTrack* destination)
+{
+    if (destination != nullptr && ! routing::canFeed (track, *destination))
+        return false;
+
+    if (destination == track.getOutput().getDestinationTrack())
+        return true;
+
+    perform ("Change output", [&]
+    {
+        if (destination != nullptr)
+            track.getOutput().setOutputToTrack (destination);
+        else
+            track.getOutput().setOutputToDefaultDevice (false);
+    });
+
+    return true;
+}
+
+bool EditCommands::addSend (te::AudioTrack& track, te::AudioTrack& toReturn)
+{
+    auto* input = routing::getBusInput (toReturn);
+
+    if (input == nullptr || routing::findSend (track, toReturn) != nullptr || ! routing::canFeed (track, toReturn))
+        return false;
+
+    perform ("Add send", [&]
+    {
+        auto send = te::AuxSendPlugin::create();
+        send.setProperty (te::IDs::busNum, input->busNumber.get(), nullptr);
+
+        // After the fader, so that turning the track down turns this down too, and after
+        // the sends that are already there.
+        auto index = track.pluginList.indexOf (track.getVolumePlugin()) + 1;
+
+        for (auto* other : routing::getSends (track))
+            index = juce::jmax (index, track.pluginList.indexOf (other) + 1);
+
+        track.pluginList.insertPlugin (send, index);
+    });
+
+    return true;
+}
+
+void EditCommands::removeSend (te::AuxSendPlugin& send)
+{
+    perform ("Remove send", [&] { send.removeFromParent(); });
+}
+
+void EditCommands::setPreFader (te::AudioTrack& track, te::AuxSendPlugin& send, bool shouldBePreFader)
+{
+    auto* volume = track.getVolumePlugin();
+
+    if (volume == nullptr || routing::isPreFader (track, send) == shouldBePreFader)
+        return;
+
+    perform (shouldBePreFader ? "Send before fader" : "Send after fader", [&]
+    {
+        // Taking the fader's place puts it on the other side, whichever that is.
+        auto list = volume->state.getParent();
+        list.moveChild (list.indexOf (send.state), list.indexOf (volume->state), &edit.getUndoManager());
+    });
 }
 
 void EditCommands::renameTrack (te::AudioTrack& track, const juce::String& name)
@@ -132,20 +271,29 @@ void EditCommands::setSoloed (te::AudioTrack& track, bool shouldSolo)
 
 void EditCommands::beginGainChange (te::AudioTrack& track)
 {
-    // A gain that was never changed is not stored at all. Undoing back to that would make
-    // Tracktion store it afresh, as a new step that wipes out what could be redone.
-    if (auto* volume = track.getVolumePlugin(); volume != nullptr && ! volume->state.hasProperty (te::IDs::volume))
-        volume->state.setProperty (te::IDs::volume, volume->volParam->getCurrentValue(), nullptr);
+    if (auto* volume = track.getVolumePlugin())
+        beginParameterChange (*volume->volParam);
+}
 
-    beginStep ("Change gain");
+void EditCommands::beginParameterChange (te::AutomatableParameter& parameter)
+{
+    // A value that was never changed is not stored in the Edit at all. Undoing back to that
+    // would make Tracktion store it afresh, as a new step that wipes out what could be
+    // redone. Setting the value it already has stores it without an undo step.
+    if (parameter.getDefaultValue().has_value())
+        parameter.setParameter (parameter.getCurrentValue(), juce::sendNotification);
+
+    beginStep ("Change " + parameter.getParameterName().toLowerCase());
 }
 
 //==============================================================================
 // Tracktion can do this itself, but records it as an undo step of its own, which
 // would look to the user like an undo that does nothing.
-void EditCommands::storePluginState (te::ExternalPlugin& plugin)
+void EditCommands::storePluginState (te::Plugin& plugin)
 {
-    if (auto* instance = plugin.getAudioPluginInstance())
+    auto* external = dynamic_cast<te::ExternalPlugin*> (&plugin);
+
+    if (auto* instance = external != nullptr ? external->getAudioPluginInstance() : nullptr)
     {
         juce::MemoryBlock data;
         instance->getStateInformation (data);
@@ -155,13 +303,13 @@ void EditCommands::storePluginState (te::ExternalPlugin& plugin)
     }
 }
 
-void EditCommands::removePlugin (te::ExternalPlugin& plugin)
+void EditCommands::removePlugin (te::Plugin& plugin)
 {
     storePluginState (plugin);
     perform ("Remove " + plugin.getName(), [&] { plugin.deleteFromParent(); });
 }
 
-void EditCommands::setPluginBypassed (te::ExternalPlugin& plugin, bool shouldBypass)
+void EditCommands::setPluginBypassed (te::Plugin& plugin, bool shouldBypass)
 {
     perform ("Bypass " + plugin.getName(), [&] { plugin.setEnabled (! shouldBypass); });
 }
@@ -304,6 +452,32 @@ void EditCommands::trimClipEnd (te::Clip& clip, te::TimePosition newEnd)
 
     if (newEnd != clip.getPosition().getEnd())
         perform ("Trim clip", [&] { clip.setEnd (newEnd, true); });
+}
+
+te::MidiClip* EditCommands::insertMidiClip (te::AudioTrack& track, te::TimePosition time)
+{
+    // Whole bars, so that the notes line up with the grid.
+    auto& tempo = edit.tempoSequence;
+    auto bar = tempo.toBarsAndBeats (time);
+    bar.beats = {};
+    const auto start = tempo.toTime (bar);
+    bar.bars += kNewClipBars;
+    auto end = tempo.toTime (bar);
+
+    for (auto* clip : track.getClips())
+        if (const auto other = clip->getPosition().time; other.getStart() > start && other.getStart() < end)
+            end = other.getStart();
+
+    te::MidiClip::Ptr clip;
+    perform ("Insert MIDI clip", [&] { clip = track.insertMIDIClip ("MIDI", { start, end }, nullptr); });
+
+    if (clip != nullptr)
+    {
+        setCurrentTrack (track);
+        selection.selectOnly (*clip);
+    }
+
+    return clip.get();
 }
 
 void EditCommands::splitAtPlayhead()

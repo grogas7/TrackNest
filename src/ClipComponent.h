@@ -18,6 +18,7 @@ public:
 
 private:
     void drawWaveform (juce::Graphics&, juce::Rectangle<int>);
+    void drawNotes (juce::Graphics&, juce::Rectangle<int>, tracktion::MidiClip&);
 
     tracktion::Clip::Ptr clip;
     const TimelineScale& scale;

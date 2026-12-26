@@ -1,6 +1,9 @@
 #include "TrackArea.h"
 
 #include "DarkLookAndFeel.h"
+#include "MidiInputs.h"
+#include "Routing.h"
+#include "TrackRows.h"
 
 #include <algorithm>
 #include <limits>
@@ -22,6 +25,7 @@ TrackArea::TrackArea (EditCommands& c, const TimelineScale& s)
 {
     setOpaque (true);
     commands.getSelection().addChangeListener (this);
+    startTimerHz (20);
 }
 
 TrackArea::~TrackArea()
@@ -60,8 +64,35 @@ void TrackArea::refresh()
         drag = {};
     }
 
+    refreshAutomationLanes();
     layOutClips();
     repaint();
+}
+
+void TrackArea::refreshAutomationLanes()
+{
+    juce::OwnedArray<AutomationLane> previous;
+    previous.swapWith (automationLanes);
+
+    for (auto* track : commands.getTracks())
+    {
+        for (auto* parameter : automation::getShownLanes (*track))
+        {
+            const auto existing = std::find_if (previous.begin(), previous.end(),
+                                                [parameter] (auto* lane) { return &lane->getParameter() == parameter; });
+
+            if (existing != previous.end())
+            {
+                automationLanes.add (previous.removeAndReturn ((int) std::distance (previous.begin(), existing)));
+            }
+            else
+            {
+                auto* lane = automationLanes.add (new AutomationLane (commands, *track, *parameter, scale));
+                addAndMakeVisible (lane);
+                lane->toBack();
+            }
+        }
+    }
 }
 
 void TrackArea::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -72,6 +103,7 @@ void TrackArea::changeListenerCallback (juce::ChangeBroadcaster*)
 void TrackArea::layOutClips()
 {
     const auto tracks = commands.getTracks();
+    const TrackRows rows (tracks);
     const auto anySolo = std::any_of (tracks.begin(), tracks.end(), [] (auto* track) { return track->isSolo (false); });
 
     for (auto* component : clips)
@@ -98,9 +130,24 @@ void TrackArea::layOutClips()
         const auto right = juce::roundToInt (scale.timeToX (position.getEnd()));
 
         component->setVisible (true);
-        component->setBounds (left, row * metrics::trackHeight + 3, juce::jmax (3, right - left), metrics::trackHeight - 7);
+        component->setBounds (left, rows.getTop (row) + 3, juce::jmax (3, right - left), metrics::trackHeight - 7);
         component->setShownPosition (position);
         component->setAppearance (isSelected, track->isMuted (false) || (anySolo && ! track->isSolo (false)));
+    }
+
+    int laneIndex = 0;
+
+    for (int i = 0; i < tracks.size(); ++i)
+    {
+        auto y = rows.getTop (i) + metrics::trackHeight;
+
+        // The lanes are in the same order. One that is new or gone is dealt with in refresh().
+        for (; laneIndex < automationLanes.size() && y < rows.getTop (i + 1); ++laneIndex)
+        {
+            automationLanes[laneIndex]->setBounds (0, y, getWidth(), metrics::automationLaneHeight);
+            automationLanes[laneIndex]->repaint();
+            y += metrics::automationLaneHeight;
+        }
     }
 }
 
@@ -134,11 +181,12 @@ void TrackArea::paint (juce::Graphics& g)
     g.fillAll (palette::background);
 
     const auto tracks = commands.getTracks();
+    const TrackRows rows (tracks);
     auto* current = commands.getCurrentTrack();
 
     for (int i = 0; i < tracks.size(); ++i)
     {
-        const juce::Rectangle<int> lane (0, i * metrics::trackHeight, getWidth(), metrics::trackHeight);
+        const juce::Rectangle<int> lane (0, rows.getTop (i), getWidth(), metrics::trackHeight);
 
         if (tracks[i] == current)
         {
@@ -152,20 +200,60 @@ void TrackArea::paint (juce::Graphics& g)
 
     if (dropTrackIndex >= 0)
     {
-        const auto top = juce::jmin (dropTrackIndex, tracks.size()) * metrics::trackHeight;
+        const auto top = rows.getTop (juce::jmin (dropTrackIndex, tracks.size()));
         g.setColour (palette::accent.withAlpha (0.18f));
         g.fillRect (0, top, getWidth(), metrics::trackHeight);
         g.setColour (palette::accent);
         g.fillRect (dropX, top, 2, metrics::trackHeight);
     }
 
-    if (clips.isEmpty() && dropTrackIndex < 0)
+    if (clips.isEmpty() && dropTrackIndex < 0 && ! isShowingRecording)
     {
         g.setColour (palette::mutedText);
         g.setFont (fonts::body());
-        g.drawText ("Drop audio files here, or use File > Import audio", getLocalBounds().withHeight (tracks.isEmpty() ? 60 : metrics::trackHeight),
+        g.drawText ("Drop audio files here, or double-click for a MIDI clip", getLocalBounds().withHeight (tracks.isEmpty() ? 60 : metrics::trackHeight),
                     juce::Justification::centred);
     }
+}
+
+// What is being recorded only becomes a clip at the end, so mark where it will be.
+void TrackArea::paintOverChildren (juce::Graphics& g)
+{
+    if (! isShowingRecording)
+        return;
+
+    const auto tracks = commands.getTracks();
+    const TrackRows rows (tracks);
+    auto& transport = commands.getEdit().getTransport();
+    const auto now = transport.getPosition();
+
+    for (int i = 0; i < tracks.size(); ++i)
+    {
+        const auto start = midiInputs::getRecordingStart (*tracks[i]);
+
+        if (! start.has_value())
+            continue;
+
+        // In a loop, each pass is added to the same place.
+        const auto loop = transport.getLoopRange();
+        const auto range = transport.looping && loop.contains (now) ? te::TimeRange (std::max (loop.getStart(), std::min (*start, now)), loop.getEnd())
+                                                                    : te::TimeRange (std::min (*start, now), std::max (*start, now));
+        const auto left = (float) scale.timeToX (range.getStart()), right = (float) scale.timeToX (range.getEnd());
+        const juce::Rectangle<float> area (left, (float) rows.getTop (i) + 3.0f, right - left, (float) metrics::trackHeight - 7.0f);
+
+        g.setColour (palette::record.withAlpha (0.25f));
+        g.fillRoundedRectangle (area, metrics::cornerSize);
+        g.setColour (palette::record);
+        g.drawRoundedRectangle (area, metrics::cornerSize, 1.0f);
+    }
+}
+
+void TrackArea::timerCallback()
+{
+    const auto isRecording = commands.getEdit().getTransport().isRecording();
+
+    if (std::exchange (isShowingRecording, isRecording) || isRecording)
+        repaint();
 }
 
 //==============================================================================
@@ -188,7 +276,7 @@ TrackArea::DragType TrackArea::getDragTypeAt (const ClipComponent& component, ju
 
 int TrackArea::getTrackIndexAt (int y) const
 {
-    return juce::jmax (0, y) / metrics::trackHeight;
+    return TrackRows (commands.getTracks()).getIndexAt (y);
 }
 
 // This also listens to the mouse on every clip, so these are called for both. The
@@ -342,6 +430,28 @@ void TrackArea::mouseUp (const juce::MouseEvent&)
     }
 
     layOutClips();
+}
+
+void TrackArea::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (auto* component = findClipComponent (e.eventComponent))
+    {
+        if (dynamic_cast<te::MidiClip*> (&component->getClip()) == nullptr)
+            return;
+
+        commands.getSelection().selectOnly (component->getClip());
+    }
+    else
+    {
+        auto* track = e.eventComponent == this ? commands.getTracks()[getTrackIndexAt (e.y)] : nullptr;
+
+        if (track == nullptr || routing::isReturn (*track)
+            || commands.insertMidiClip (*track, scale.xToTime (e.position.x)) == nullptr)
+            return;
+    }
+
+    if (onEditNotes != nullptr)
+        onEditNotes();
 }
 
 void TrackArea::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)

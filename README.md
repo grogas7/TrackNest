@@ -3,8 +3,9 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Status: Milestone 4.** Import audio, arrange it on several tracks, and edit it with
-undo, with VST3 effects on each track. Projects cannot be saved yet. See
+**Status: Milestone 5.** Arrange audio and MIDI on several tracks, with VST3 plugins on
+each, and mix them with sends, return tracks and automation. MIDI can be recorded and
+edited in a piano roll. Projects cannot be saved yet. See
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Requirements
@@ -60,10 +61,32 @@ File > Insert test tone adds a 440 Hz tone for quick checks.
 | Cut, copy, paste at the playhead | Ctrl+X, Ctrl+C, Ctrl+V |
 | Undo, redo | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y |
 | Zoom, scroll sideways | Ctrl+wheel, Shift+wheel |
+| Add a track, or a return track | Ctrl+T, Ctrl+Shift+T |
+| Make a MIDI clip | Double-click an empty part of a track, or Ctrl+M |
+| Record MIDI | Press R on the track, then the R key. The same key stops |
+| Show the mixer, piano roll, on-screen keyboard | F3, F4, F5 |
 
 On macOS, use Cmd instead of Ctrl.
 
-The panel on the right has the current track's VST3 effects, with their editors and
+**Mixer.** Each track has a strip with its plugins, sends, pan, fader, level meter, MIDI
+input and output. A return track collects what other tracks send to it, or have as their
+output, so that they can share an effect or a fader. Add one with + Return, then use
++ Send on a track, or the button marked with an arrow to change where the track goes.
+Click a send's name to put it before or after the fader. Routes that would feed back are
+greyed out.
+
+**Automation.** Press A on a track to choose what to automate: volume, pan, sends or any
+plugin parameter. In the lane that appears, click to add a point, drag to move it, and
+right-click or double-click to delete it. While two or more points control a fader, it
+follows them and cannot be moved; On in the lane's header switches them off.
+
+**MIDI.** Add an instrument from the Plugins tab. The 4OSC synth is built in, so this
+works with no plugins installed. Press R on the track to arm it: it then plays whatever
+comes from your MIDI keyboard, or from the on-screen one. In the piano roll, click to
+draw a note, drag to move it, drag its right edge to change its length, and right-click
+or press Delete to remove it. Shift-drag selects several, and the arrow keys move them.
+
+The panel on the right has the current track's plugins, with their editors and
 parameters, and a tab for the audio device. New plugins are found at launch; Rescan
 checks every one again, including any that failed before. Buffer sizes the device
 refuses are greyed out, and your choice of device is kept for the next launch.
@@ -75,13 +98,15 @@ The device and latency are also logged on every change and each time playback st
 
 ## Tests
 
-`ctest --preset debug` runs the unit tests, which cover editing, undo and the mouse on
-the timeline. They are part of the debug app, so build that first.
+`ctest --preset debug` runs the unit tests, which cover editing, undo, the mouse on the
+timeline, automation lanes and piano roll, MIDI recording, and what mixing and routing do
+to the sound. They are part of the debug app, so build that first.
 
 ## Audio input
 
 The app opens the default microphone as well as the output, because input latency
-is half of the round trip. Nothing is recorded or played back from it.
+is half of the round trip. Nothing is recorded or played back from it: audio recording
+is not implemented yet.
 
 ## Known issues
 
@@ -110,19 +135,30 @@ is half of the round trip. Nothing is recorded or played back from it.
   AmpliTube 5. VST3 plugins have to be created on the message thread.
 - **Space may not reach the transport while a plugin's window has focus.** Not tested.
 - **Nothing is kept after closing the app**, because there is no project saving yet.
-  VST3 instruments are not listed, because there is no MIDI yet.
-- **Some changes cannot be undone:** plugin parameter moves, the playhead and loop, and
-  the audio device settings.
-- **There is no grid snapping.**
+- **Some changes cannot be undone:** moving a VST3 plugin's parameter by hand, which MIDI
+  input a track has and whether it is armed, the playhead and loop, and the audio device
+  settings. Undo is off while recording.
+- **Audio cannot be recorded.** Recording from a microphone is not implemented; only MIDI
+  recording exists. The R buttons and Record are for MIDI, and the input chosen in the
+  Audio device tab is only used to measure latency.
+- **VST3 instruments and real MIDI keyboards are not tested.** The development PC has
+  neither. MIDI was tested with the built-in synth and the on-screen keyboard.
+- **There is no metronome or count-in** to record against.
+- **Soloing a return track on its own is silent**, because the tracks feeding it are not
+  soloed. Solo those instead: returns keep sounding.
+- **The master has no plugins and no automation**, and automation cannot be recorded by
+  moving a fader.
+- **Only the piano roll snaps to a grid.** The timeline does not, for clips or automation.
+- **Notes cannot be copied and pasted** in the piano roll.
 - **Overlapping clips on one track play together.**
 - **Clips cannot be selected by dragging a box around them.** Shift-click instead.
-- **The ruler shows seconds only**, not bars and beats.
+- **The timeline's ruler shows seconds only.** The piano roll shows bars and beats.
 - **Clips refer to the imported files where they are**, so the files have to stay
   there.
 - **Debug builds report a 64-byte leak on exit** if a plugin's editor was opened: one
   accessibility object. Minor, cause not found.
-- **Connecting or removing a MIDI device can stop playback.** Tracktion rebuilds
-  its playback graph when the MIDI device list changes.
+- **A MIDI device connected during playback appears once playback stops.** Tracktion
+  rebuilds its playback graph to use it, which would stop playback or lose a recording.
 
 ## License
 
