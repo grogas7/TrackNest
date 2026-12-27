@@ -19,3 +19,6 @@ desktop.ini
 
 # Claude Code, per-machine settings
 .claude/settings.local.json
+
+# Finished packages
+/dist/

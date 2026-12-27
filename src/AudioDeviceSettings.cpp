@@ -122,6 +122,58 @@ std::optional<AudioDeviceSettings::Latency> AudioDeviceSettings::getLatency() co
 }
 
 //==============================================================================
+AudioDeviceSettings::Counts AudioDeviceSettings::getCounts() const
+{
+    auto* device = getManager().getCurrentAudioDevice();
+    Counts counts;
+    counts.inputGaps = device != nullptr ? juce::jmax (0, device->getXRunCount()) : 0;
+
+    // This figure is both of them together.
+    counts.dropouts = getManager().getXRunCount() - counts.inputGaps;
+    return counts;
+}
+
+AudioDeviceSettings::Load AudioDeviceSettings::getLoad() const
+{
+    const auto& devices = engine.getDeviceManager();
+    const auto blockSeconds = devices.getBlockSizeMs() / 1000.0;
+    Load load;
+
+    if (getManager().getCurrentAudioDevice() == nullptr || blockSeconds <= 0.0)
+        return load;
+
+    const auto statistics = devices.getCPUStatistics();
+    load.now = devices.getCpuUsage();
+    load.average = statistics.meanSeconds / blockSeconds;
+    load.highest = statistics.maximumSeconds / blockSeconds;
+
+    if (countsAtReset.has_value())
+    {
+        // If a count is lower than before, the device has been opened again since.
+        const auto getSince = [] (int before, int now) { return now >= before ? now - before : now; };
+        const auto now = getCounts();
+        load.dropouts = getSince (countsAtReset->dropouts, now.dropouts);
+        load.inputGaps = getSince (countsAtReset->inputGaps, now.inputGaps);
+    }
+
+    return load;
+}
+
+void AudioDeviceSettings::resetLoad()
+{
+    engine.getDeviceManager().restCPUStatistics();
+    countsAtReset = getCounts();
+}
+
+void AudioDeviceSettings::logLoad() const
+{
+    const auto load = getLoad();
+    const auto percent = [] (double proportion) { return juce::String (proportion * 100.0, 1) + " %"; };
+    logMessage ("Audio load: " + percent (load.average) + " on average, " + percent (load.highest) + " at most. Dropouts: "
+                + juce::String (load.dropouts) + ", gaps in the input: " + juce::String (load.inputGaps));
+}
+
+//==============================================================================
 juce::Result AudioDeviceSettings::setMode (const juce::String& mode)
 {
     const auto previous = getManager().getAudioDeviceSetup();
@@ -227,6 +279,7 @@ juce::Result AudioDeviceSettings::change (const std::function<juce::String()>& m
     manager.dispatchPendingMessages();
     engine.getDeviceManager().dispatchPendingUpdates();
 
+    countsAtReset.reset();
     logStatus();
     return error.isEmpty() ? juce::Result::ok() : juce::Result::fail (error);
 }

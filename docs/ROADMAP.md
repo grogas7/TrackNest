@@ -225,21 +225,52 @@ Done when:
 
 ## M7 — Performance, Stability, Packaging
 
-Goal: Signed, installable releases.
+Status: done on Windows (2026-12-27) as version 0.1.0. The installer was installed, started and
+uninstalled, and the portable ZIP was started. macOS is not verified: only CI builds and tests it.
+The release workflow runs for the first time with the tag `v0.1.0`.
+
+Goal: Installable releases.
 
 Tasks:
 
-- Stress-test with heavy plugin chains; monitor CPU / dropouts.
+- Stress-test with a large project and heavy plugins. The app shows and logs the audio load and
+  the dropouts, and the debug app can write the project for it.
 
-- Tune audio thread priority (MMCSS on Windows, SCHED_FIFO on Linux).
+- Audio thread priority. On Windows, JUCE runs the device's thread under MMCSS as "Pro Audio", and
+  Tracktion's other audio threads have the highest priority of an ordinary program.
 
-- Verify plugin-crash resilience (out-of-process hosting if used).
+- Installer for Windows with Inno Setup, a portable ZIP, and a ZIP for macOS.
 
-- Installers: Windows (MSI/Inno Setup), macOS (DMG, notarized).
+- Release workflow: a tag builds, tests and publishes that version.
+
+- What the licences ask for: the About page, links to the source code, and the notices of all the
+  software inside.
 
 Done when:
 
-- Signed installers for Windows and macOS are produced.
+- A tag makes a release on GitHub with an installer that works.
 
 - A 10-minute stress session shows no dropouts or crashes.
 
+Measured on the development PC (Ryzen 5 5500, six cores) with the stress project: 11 tracks, 176
+audio and 84 MIDI clips, AmpliTube 5, Guitar Rig 7, automation on every track and 10 sends.
+
+| Situation | Audio load, average and highest | Dropouts |
+| --- | --- | --- |
+| 10 minutes at 480 samples, recording, with the window in use | 10.5 %, 62 % | 0 |
+| 40 seconds while compilers kept the whole computer 99 % busy | 14.4 %, 28 % | 0 |
+| 17 seconds in exclusive mode at 144 samples (3 ms) | 13.1 %, 41 % | 0 |
+
+In the 10 minutes, the app used 68 % of one core, its memory stayed the same, and the window
+answered within 50 ms.
+
+
+
+## Later
+
+- Sign the installer, and sign and notarize the app for macOS. Both need certificates.
+
+- Host plugins in a process of their own, so that one that crashes does not take the app with it.
+  Deferred, as the known issues in the README say.
+
+- ASIO on Windows.

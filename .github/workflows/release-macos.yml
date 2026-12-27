@@ -1,0 +1,39 @@
+name: Release for macOS
+
+# Adds the app for macOS to a release that is there already. The release workflow starts this.
+# If GitHub had no Mac free, start it again later: Actions > Release for macOS > Run workflow,
+# and choose the tag instead of the branch.
+#
+# It is not part of the release workflow, so that the release for Windows neither waits for a
+# Mac nor fails without one.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Build
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci-macos.yml
+
+  publish:
+    name: Publish
+    needs: macos
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write   # To add to the release.
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: TrackNest-macOS
+          path: dist
+
+      - name: Add to the release
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

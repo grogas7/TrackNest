@@ -48,6 +48,28 @@ public:
     std::optional<Latency> getLatency() const;
 
     //==============================================================================
+    /** How much of the time there is for each block of audio is spent making it, as proportions.
+        Above 1, a block was late.
+    */
+    struct Load
+    {
+        double now = 0, average = 0, highest = 0;
+
+        /** Blocks that were late, which can be heard while playing. */
+        int dropouts = 0;
+
+        /** Times that Windows lost some of the input, which can be heard in a recording. */
+        int inputGaps = 0;
+    };
+
+    /** All but the first figure are since the last reset. Dropouts and gaps are not counted
+        before there was one, or once the device has changed, as every device starts with a gap.
+    */
+    Load getLoad() const;
+    void resetLoad();
+    void logLoad() const;
+
+    //==============================================================================
     // Each of these resumes playback if it was running. If the device refuses the
     // change, the previous settings are restored and the reason is returned.
 
@@ -79,6 +101,15 @@ private:
     juce::Result changeSetup (const std::function<void (juce::AudioDeviceManager::AudioDeviceSetup&)>&);
 
     tracktion::Engine& engine;
+
+    /** JUCE's own counts, which go on from when the device was opened. */
+    struct Counts
+    {
+        int dropouts = 0, inputGaps = 0;
+    };
+
+    Counts getCounts() const;
+    std::optional<Counts> countsAtReset;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioDeviceSettings)
 };

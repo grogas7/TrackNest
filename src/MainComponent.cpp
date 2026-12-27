@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 
+#include "AboutPanel.h"
 #include "CommandIDs.h"
 #include "MissingAudio.h"
 #include "SettingsPanel.h"
@@ -301,7 +302,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
                     importAudio, insertTone, undoEdit, redoEdit, cutClips, copyClips, pasteClips,
                     duplicateClips, splitClips, deleteClips, addTrack, addReturnTrack, removeTrack, togglePlay,
                     returnToStart, zoomIn, zoomOut, toggleActions, toggleBrowser, toggleMixer, togglePianoRoll, toggleKeyboard,
-                    insertMidiClip, toggleRecord });
+                    insertMidiClip, toggleRecord, showAbout });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -366,6 +367,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case toggleRecord:      describe ("Record", "Transport", true);                         info.addDefaultKeypress ('r', 0); break;
         case toggleMixer:       describe ("Mixer", "View", true);                               info.setTicked (isBottomTabShown (mixerTab));
                                                                                                 info.addDefaultKeypress (KeyPress::F3Key, 0); break;
+        case showAbout:         describe ("About " JUCE_APPLICATION_NAME_STRING, "Help", true); break;
         default:                break;
     }
 }
@@ -405,6 +407,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case togglePianoRoll:   toggleBottomTab (pianoRollTab); break;
         case toggleKeyboard:    toggleBottomTab (keyboardTab); break;
         case toggleRecord:      toggleRecording(); break;
+        case showAbout:         widgets::showDialog ("About " JUCE_APPLICATION_NAME_STRING, std::make_unique<AboutPanel>(), this, false); break;
 
         case insertMidiClip:
             if (auto* track = commands.getCurrentTrack())
@@ -456,6 +459,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         case 1:     addItems ({ undoEdit, redoEdit, 0, cutClips, copyClips, pasteClips, duplicateClips, 0, splitClips, deleteClips }); break;
         case 2:     addItems ({ addTrack, addReturnTrack, removeTrack, 0, insertMidiClip, toggleRecord }); break;
         case 3:     addItems ({ zoomIn, zoomOut, 0, toggleActions, toggleBrowser, 0, toggleMixer, togglePianoRoll, toggleKeyboard }); break;
+        case 4:     addItems ({ showAbout }); break;
         default:    break;
     }
 

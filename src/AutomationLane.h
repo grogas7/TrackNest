@@ -5,7 +5,6 @@
 #include "TimelineScale.h"
 
 #include <optional>
-#include <vector>
 
 /** Draws and edits the automation curve of one parameter.
 
@@ -46,7 +45,12 @@ private:
         juce::Point<float> grabOffset;
     };
 
-    std::vector<Point> getShownPoints() const;
+    // With the point being dragged where it is now. Reading one takes a while, and a curve can
+    // have thousands, so look up the ones that are needed instead of going through them all.
+    int getNumPoints() const;
+    Point getPoint (int index) const;
+    int findFirstPointFrom (tracktion::TimePosition) const;
+
     juce::Point<float> toScreen (Point) const;
     float valueToY (float) const;
     float yToValue (float) const;

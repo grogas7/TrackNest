@@ -14,11 +14,20 @@ endif()
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
-project(TrackNest VERSION 0.0.1 LANGUAGES C CXX)
+project(TrackNest VERSION 0.1.0 LANGUAGES C CXX)
+
+# The About page, the details of the .exe and the installer take these from here. The GPL
+# family of licences wants every copy to say whose it is and where its source code is.
+set(TRACKNEST_COPYRIGHT "Copyright (C) 2026 TrackNest contributors")
+set(TRACKNEST_SOURCE_URL "https://github.com/grogas7/TrackNest")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Visual C++'s runtime goes into the .exe. Windows does not come with it, and a program under
+# the GPL cannot have Microsoft's DLLs beside it, as there is no source code for them.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set_property(GLOBAL PROPERTY USE_FOLDERS YES)
 
@@ -30,6 +39,8 @@ include(cmake/Dependencies.cmake)
 juce_add_gui_app(TrackNest
     PRODUCT_NAME "TrackNest"
     COMPANY_NAME "TrackNest"
+    COMPANY_COPYRIGHT "${TRACKNEST_COPYRIGHT}"
+    COMPANY_WEBSITE "${TRACKNEST_SOURCE_URL}"
     BUNDLE_ID "com.tracknest.app"
     # JUCE draws every size of the .ico and .icns from this, so no PNG has to be kept.
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/logo.svg"
@@ -45,6 +56,11 @@ if(WIN32)
     set(TRACKNEST_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/TrackNest_artefacts/JuceLibraryCode")
     set_source_files_properties("${TRACKNEST_GENERATED}/TrackNest_resources.rc" PROPERTIES
         OBJECT_DEPENDS "${TRACKNEST_GENERATED}/icon.ico")
+
+    # The same goes for the version and the copyright in the details of the .exe, which is
+    # where the installer gets them from.
+    add_custom_command(OUTPUT "${TRACKNEST_GENERATED}/TrackNest_resources.rc" APPEND
+        DEPENDS "${TRACKNEST_GENERATED}/Info.txt")
 endif()
 
 # The logo again, for the app to draw while it runs.
@@ -55,6 +71,7 @@ juce_add_binary_data(TrackNestAssets
 
 set(TRACKNEST_SOURCES
     src/main.cpp
+    src/AboutPanel.cpp
     src/ActionsPanel.cpp
     src/AppLogo.cpp
     src/AudioDeviceSettings.cpp
@@ -130,6 +147,8 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         tests/MixerTests.cpp
         tests/ProjectTests.cpp
         tests/RoutingTests.cpp
+        tests/StressProject.cpp
+        tests/StressTests.cpp
         tests/TestRunner.cpp
         tests/TimelineMouseTests.cpp)
     target_compile_definitions(TrackNest PRIVATE TRACKNEST_INCLUDE_TESTS=1)
@@ -146,6 +165,9 @@ target_compile_definitions(TrackNest PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 
+set_source_files_properties(src/AboutPanel.cpp PROPERTIES COMPILE_DEFINITIONS
+    "TRACKNEST_COPYRIGHT=\"${TRACKNEST_COPYRIGHT}\";TRACKNEST_SOURCE_URL=\"${TRACKNEST_SOURCE_URL}\"")
+
 target_link_libraries(TrackNest PRIVATE
     TrackNestAssets
     tracktion::tracktion_engine
@@ -161,3 +183,26 @@ else()
 endif()
 set_source_files_properties(${TRACKNEST_SOURCES} PROPERTIES
     COMPILE_OPTIONS "${TRACKNEST_WARNING_FLAGS}")
+
+# What a release contains. The licences ask for their texts to go along with the app.
+# docs/RELEASING.md explains how to make one.
+if(APPLE)
+    install(DIRECTORY $<TARGET_BUNDLE_DIR:TrackNest> DESTINATION . USE_SOURCE_PERMISSIONS COMPONENT TrackNest)
+else()
+    install(PROGRAMS $<TARGET_FILE:TrackNest> DESTINATION . COMPONENT TrackNest)
+endif()
+install(FILES LICENSE DESTINATION . RENAME LICENSE.txt COMPONENT TrackNest)
+install(FILES THIRD-PARTY-NOTICES.txt DESTINATION . COMPONENT TrackNest)
+
+# The ZIP that needs no installation. Only the component above goes in, as JUCE has things
+# of its own to install.
+set(CPACK_GENERATOR ZIP)
+set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};TrackNest;TrackNest;/")
+set(CPACK_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}")
+set(CPACK_OUTPUT_FILE_PREFIX "${CMAKE_SOURCE_DIR}/dist")
+if(WIN32)
+    set(CPACK_PACKAGE_FILE_NAME "TrackNest-${PROJECT_VERSION}-Windows-portable")
+else()
+    set(CPACK_PACKAGE_FILE_NAME "TrackNest-${PROJECT_VERSION}-macOS")
+endif()
+include(CPack)

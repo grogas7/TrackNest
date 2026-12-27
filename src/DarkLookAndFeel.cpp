@@ -58,6 +58,7 @@ void DarkLookAndFeel::refreshColours()
     setColour (juce::BubbleComponent::backgroundColourId, palette::raised());
     setColour (juce::TabbedComponent::backgroundColourId, palette::panel());
     setColour (juce::ColourSelector::backgroundColourId, palette::panel());
+    setColour (juce::HyperlinkButton::textColourId, palette::accent());
 
     setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffe4e5e8));
     setColour (juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour (0xff17181b));

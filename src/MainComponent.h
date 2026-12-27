@@ -62,7 +62,7 @@ private:
     void getCommandInfo (juce::CommandID, juce::ApplicationCommandInfo&) override;
     bool perform (const InvocationInfo&) override;
 
-    juce::StringArray getMenuBarNames() override                                    { return { "File", "Edit", "Track", "View" }; }
+    juce::StringArray getMenuBarNames() override                                    { return { "File", "Edit", "Track", "View", "Help" }; }
     juce::PopupMenu getMenuForIndex (int index, const juce::String&) override;
     void menuItemSelected (int, int) override                                       {}
 

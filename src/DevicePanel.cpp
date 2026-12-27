@@ -42,6 +42,14 @@ DevicePanel::DevicePanel (AudioDeviceSettings& s)
     addLabel (latencyValue, {}, fonts::display(), Token::text);
     addLabel (latencyDetail, {}, fonts::caption(), Token::secondaryText);
     addLabel (sharing, {}, fonts::caption(), Token::secondaryText);
+    addLabel (loadTitle, "Audio load", fonts::body(), Token::secondaryText);
+    addLabel (loadValue, {}, fonts::display(), Token::text);
+    addLabel (loadDetail, {}, fonts::caption(), Token::secondaryText);
+
+    for (auto* label : { &loadTitle, &loadValue, &loadDetail })
+        label->setTooltip ("How much of the time there is for each block of audio is spent making it. At 100 %, the sound "
+                           "breaks up, and a larger buffer helps. An input gap is a moment of the input that was lost, "
+                           "which only matters for a recording. Counted since playback last started.");
     addLabel (message, {}, fonts::body(), Token::warning);
     message.setJustificationType (juce::Justification::topLeft);
 
@@ -61,6 +69,8 @@ DevicePanel::DevicePanel (AudioDeviceSettings& s)
 
     settings.getChangeBroadcaster().addChangeListener (this);
     refresh();
+    timerCallback();
+    startTimerHz (4);
 }
 
 DevicePanel::~DevicePanel()
@@ -115,15 +125,20 @@ void DevicePanel::resized()
     title.setBounds (area.removeFromTop (22));
     area.removeFromTop (8);
 
-    latencyCard = area.removeFromTop (118);
+    latencyCard = area.removeFromTop (135);
     auto inner = latencyCard.reduced (kCardPadding, 8);
-    latencyTitle.setBounds (inner.removeFromTop (18));
-    latencyValue.setBounds (inner.removeFromTop (34));
+    auto titles = inner.removeFromTop (18), values = inner.removeFromTop (34);
+    const auto loadWidth = inner.getWidth() / 3;
+    loadTitle.setBounds (titles.removeFromRight (loadWidth));
+    loadValue.setBounds (values.removeFromRight (loadWidth));
+    latencyTitle.setBounds (titles);
+    latencyValue.setBounds (values);
     inner.removeFromTop (3);
     latencyBar = inner.removeFromTop (6);
     inner.removeFromTop (4);
     latencyDetail.setBounds (inner.removeFromTop (17));
     sharing.setBounds (inner.removeFromTop (17));
+    loadDetail.setBounds (inner.removeFromTop (17));
     area.removeFromTop (8);
 
     deviceCard = area.removeFromTop (5 * (metrics::controlHeight + 8) + 30 + 2 * kCardPadding - 8);
@@ -148,6 +163,34 @@ void DevicePanel::resized()
 void DevicePanel::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     refresh();
+}
+
+void DevicePanel::timerCallback()
+{
+    // The first time, it fills in the labels before they are seen.
+    if (! isShowing() && loadValue.getText().isNotEmpty())
+        return;
+
+    const auto load = settings.getLoad();
+    const auto percent = [] (double proportion) { return juce::String (juce::roundToInt (proportion * 100.0)) + " %"; };
+
+    loadValue.setText (percent (load.now), juce::dontSendNotification);
+
+    const auto count = [] (int number, const juce::String& what)
+    {
+        return (number == 0 ? juce::String ("no ") : juce::String (number) + " ") + what + (number == 1 ? "" : "s");
+    };
+
+    auto detail = "Load at most " + percent (load.highest) + ", " + count (load.dropouts, "dropout");
+
+    if (load.inputGaps > 0)
+        detail << ", " << count (load.inputGaps, "input gap");
+
+    if (detail != loadDetail.getText())
+    {
+        loadDetail.setText (detail, juce::dontSendNotification);
+        theme::setTextToken (loadDetail, load.dropouts > 0 ? Token::warning : Token::secondaryText);
+    }
 }
 
 void DevicePanel::refresh()

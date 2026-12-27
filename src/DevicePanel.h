@@ -4,13 +4,14 @@
 
 #include <functional>
 
-/** Chooses the audio device and shows the latency that results. */
+/** Chooses the audio device, and shows the latency that results and how the computer copes. */
 class DevicePanel final : public juce::Component,
-                          private juce::ChangeListener
+                          private juce::ChangeListener,
+                          private juce::Timer
 {
 public:
     /** How much room it needs. */
-    static constexpr int kHeight = 520;
+    static constexpr int kHeight = 537;
 
     explicit DevicePanel (AudioDeviceSettings&);
     ~DevicePanel() override;
@@ -26,6 +27,7 @@ private:
     };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
     void refresh();
     void refreshSampleRates();
     void refreshBufferSizes();
@@ -37,7 +39,7 @@ private:
 
     AudioDeviceSettings& settings;
 
-    juce::Label title, latencyTitle, latencyValue, latencyDetail, sharing, message;
+    juce::Label title, latencyTitle, latencyValue, latencyDetail, sharing, loadTitle, loadValue, loadDetail, message;
     Row mode, output, input, sampleRate, bufferSize;
     juce::ToggleButton monitorButton { "Hear armed inputs (use headphones)" };
 

@@ -1,0 +1,87 @@
+name: CI for macOS
+
+# Separate from ci.yml because GitHub does not always have a Mac to build on. If none becomes
+# free in time, it calls the whole run failed, which must not be the result for Windows.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS, ${{ matrix.preset }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    strategy:
+      # One failing should not hide the result of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - preset: debug
+            architectures: arm64
+          # What people download has to run on Macs with Intel processors too.
+          - preset: release
+            architectures: arm64;x86_64
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Ninja
+        run: command -v ninja || brew install ninja
+
+      # JUCE and Tracktion Engine. Another pin in cmake/Dependencies.cmake makes a new cache.
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            .deps/*-src
+            .deps/*-subbuild
+          key: dependencies-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+
+      # Downloads them over HTTPS if they were not in the cache.
+      - name: Configure
+        run: |
+          cmake --preset ${{ matrix.preset }} \
+            -D "FETCHCONTENT_BASE_DIR:PATH=${{ github.workspace }}/.deps" \
+            -D "CMAKE_OSX_ARCHITECTURES=${{ matrix.architectures }}"
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      # The tests are part of the debug app.
+      - name: Test
+        if: matrix.preset == 'debug'
+        run: ctest --preset debug
+
+      # There is no certificate yet. Without at least this signature, which names nobody,
+      # macOS says that a downloaded app is damaged.
+      - name: Sign for no one in particular
+        if: matrix.preset == 'release'
+        run: codesign --force --sign - build/release/TrackNest_artefacts/Release/TrackNest.app
+
+      - name: ZIP
+        if: matrix.preset == 'release'
+        run: cmake --build --preset release --target package
+
+      - name: Check the ZIP
+        if: matrix.preset == 'release'
+        run: |
+          ditto -x -k dist/TrackNest-*-macOS.zip unpacked
+          app=$(echo unpacked/*/TrackNest.app)
+          codesign --verify --strict --verbose "$app"
+          test -s "$app/Contents/Resources/AppIcon.icns"
+          lipo "$app/Contents/MacOS/TrackNest" -verify_arch arm64 x86_64
+
+      - name: Keep the ZIP
+        if: matrix.preset == 'release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: TrackNest-macOS
+          path: dist/TrackNest-*
+          if-no-files-found: error
+          retention-days: 14

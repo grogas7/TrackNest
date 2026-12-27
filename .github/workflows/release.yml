@@ -1,0 +1,70 @@
+name: Release
+
+# For a tag such as v0.1.0: builds and tests that version, and publishes it on GitHub with the
+# installer and the portable ZIP. docs/RELEASING.md has the steps before that.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      # The app, the installer and the names of the files all take theirs from CMakeLists.txt.
+      - name: Compare the tag with CMakeLists.txt
+        run: |
+          version=$(sed -nE 's/^project\(TrackNest VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but CMakeLists.txt has version $version."
+            exit 1
+          fi
+
+  windows:
+    name: Build
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish
+    needs: windows
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write   # To publish the release.
+      actions: write    # To start the build for macOS.
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: TrackNest-Windows
+          path: dist
+
+      # The licences want everyone who gets the app to be told where to find the source code
+      # of all of it, so the notes link to what this version was built with.
+      - name: Write the notes
+        run: |
+          juce=$(sed -nE 's/^ *GIT_TAG +([^ ]+).*/\1/p' cmake/Dependencies.cmake)
+          tracktion=$(sed -nE 's/^set\(TRACKTION_COMMIT ([0-9a-f]+)\).*/\1/p' cmake/Dependencies.cmake)
+          test -n "$juce" && test -n "$tracktion"
+          sed -e "s/@VERSION@/${GITHUB_REF_NAME#v}/g" -e "s/@JUCE@/$juce/g" -e "s/@TRACKTION@/$tracktion/g" \
+            .github/release-notes.md > notes.md
+
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "TrackNest ${GITHUB_REF_NAME#v}" --notes-file notes.md
+
+      # Only started, not waited for: the release is complete without it.
+      - name: Start the build for macOS
+        continue-on-error: true
+        run: gh workflow run release-macos.yml --ref "$GITHUB_REF_NAME"

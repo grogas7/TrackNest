@@ -11,6 +11,8 @@
 #   - Tracktion's newest tag, v3.2.0, does not compile with JUCE 8.0.18, so we
 #     pin an untagged commit: the last one before Tracktion moved to JUCE 9.
 #     Its VERSION.md says 3.5.0. Upstream developed it against JUCE 8.0.13.
+#
+# THIRD-PARTY-NOTICES.txt lists what these two versions contain. Update it with them.
 include(FetchContent)
 
 # Stamp extracted files with the extraction time, so moving a pin triggers a

@@ -89,7 +89,12 @@ std::unique_ptr<juce::Component> PluginWindowProvider::createPluginWindow (te::P
     auto window = std::make_unique<PluginWindow> (pluginState->plugin, *this);
 
     if (! window->hasEditor())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, JUCE_APPLICATION_NAME_STRING,
+                                                pluginState->plugin.getName() + " has no window of its own. "
+                                                "Its parameters are in the Plugins tab.");
         return {};
+    }
 
     return window;
 }

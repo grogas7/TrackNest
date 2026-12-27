@@ -8,6 +8,7 @@
 #include "ThemeManager.h"
 
 #if TRACKNEST_INCLUDE_TESTS
+ #include "../tests/StressProject.h"
  #include "../tests/TestRunner.h"
 #endif
 
@@ -144,7 +145,8 @@ public:
     bool moreThanOneInstanceAllowed() override
     {
         const auto parameters = getCommandLineParameters();
-        return parameters.contains ("PluginScan") || parameters.contains ("--run-tests");
+        return parameters.contains ("PluginScan") || parameters.contains ("--run-tests")
+            || parameters.contains ("--write-stress-project");
     }
 
     void initialise (const juce::String& commandLine) override
@@ -155,9 +157,21 @@ public:
             return;
 
        #if TRACKNEST_INCLUDE_TESTS
+        const auto getValue = [&commandLine] (const char* option)
+        {
+            return commandLine.fromFirstOccurrenceOf (option, false, false).removeCharacters ("\"").trim();
+        };
+
         if (commandLine.contains ("--run-tests"))
         {
-            setApplicationReturnValue (runUnitTests (commandLine.fromFirstOccurrenceOf ("--run-tests=", false, false).removeCharacters ("\"").trim()) == 0 ? 0 : 1);
+            setApplicationReturnValue (runUnitTests (getValue ("--run-tests=")) == 0 ? 0 : 1);
+            quit();
+            return;
+        }
+
+        if (const auto path = getValue ("--write-stress-project="); juce::File::isAbsolutePath (path))
+        {
+            setApplicationReturnValue (writeStressProject (juce::File (path)).wasOk() ? 0 : 1);
             quit();
             return;
         }

@@ -3,12 +3,30 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Status: Milestone 6.5.** Arrange audio and MIDI on several tracks, with VST3 plugins on
+**Version 0.1.0: milestones 0 to 7 are done on Windows.** Arrange audio and MIDI on several tracks, with VST3 plugins on
 each, and mix them with sends, return tracks and automation. Audio and MIDI can be
 recorded, and MIDI edited in a piano roll. Projects can be saved and opened again. The look
-of the app can be changed, down to single colours. See [docs/ROADMAP.md](docs/ROADMAP.md).
+of the app can be changed, down to single colours. [docs/ROADMAP.md](docs/ROADMAP.md) has what
+was done when, and [Known issues](#known-issues) what is missing.
 
-## Requirements
+## Install
+
+The [Releases](https://github.com/grogas7/TrackNest/releases) page has the downloads.
+
+- **Windows 10 and 11, 64-bit:** `TrackNest-Setup-….exe` installs the app, with a Start menu
+  entry and, if you like, a desktop icon. It can also add itself to what Explorer offers for
+  opening your projects. The portable ZIP only has to be unpacked.
+- **macOS 13 and later:** a ZIP with the app, for Macs with Apple and Intel processors. It is
+  there when GitHub had a Mac to build it on. Nobody has used it on a Mac yet.
+
+**The files are not signed yet.** Windows may say that it protected your PC: choose More info,
+then Run anyway. On macOS, try to open the app once, then allow it under System Settings >
+Privacy & Security.
+
+Uninstalling leaves your projects, recordings and settings alone. They are in the folders
+[listed below](#settings-and-files-the-app-keeps), also with the portable version.
+
+## Requirements for building it
 
 - CMake 3.22+, Ninja and Git
 - Windows: Visual Studio with the "Desktop development with C++" workload, which
@@ -41,7 +59,8 @@ Run it on macOS:
 open build/debug/TrackNest_artefacts/Debug/TrackNest.app
 ```
 
-Use the `release` preset for an optimised build.
+Use the `release` preset for an optimised build. [docs/RELEASING.md](docs/RELEASING.md) explains
+how to make the installer and the ZIP, and how a release is published.
 
 ## Using it
 
@@ -80,7 +99,8 @@ shortcuts. Each track has its name, inputs and gain at the left, and its plugins
 and solo at the right. The browser at the right finds plugins by name, maker or kind: click a
 star to keep one in Favourites, and double-click to add one to the current track. Its other
 tabs have the current track's plugins, with their editors and parameters, and the audio
-device. The transport is along the bottom, with the time, the bar and beat, and the tempo.
+device, with the latency, how hard the computer works, and whether the sound broke up. The
+transport is along the bottom, with the time, the bar and beat, and the tempo.
 
 **Mixer.** Each track has a strip with its plugins, sends, pan, fader, level meter, MIDI
 input and output. A return track collects what other tracks send to it, or have as their
@@ -104,7 +124,8 @@ New plugins are found at launch; Rescan checks every one again, including any th
 before. Buffer sizes the device refuses are greyed out, and your choice of device is kept
 for the next launch.
 
-The device and latency are also logged on every change and each time playback starts:
+The device and latency are also logged on every change and each time playback starts, and the
+audio load and dropouts each time it stops:
 
 - Windows: `%APPDATA%\TrackNest\TrackNest.log`
 - macOS: `~/Library/Logs/TrackNest/TrackNest.log`
@@ -113,8 +134,9 @@ The device and latency are also logged on every change and each time playback st
 
 `ctest --preset debug` runs the unit tests, which cover editing, undo, the mouse on the
 timeline, automation lanes and piano roll, audio and MIDI recording, what mixing and
-routing do to the sound, saving and opening projects, and colour schemes. They are part of the debug app, so build that
-first. `TrackNest --run-tests=Projects` runs one group on its own.
+routing do to the sound, saving and opening projects, colour schemes, and a large project.
+They are part of the debug app, so build that first. `TrackNest --run-tests=Projects` runs one
+group on its own.
 
 ## Projects
 
@@ -158,7 +180,7 @@ for the next launch.
 In the code, [src/Theme.h](src/Theme.h) has the colours by purpose. Apart from the black and
 white of piano keys, nothing else names one. All icons are drawn in
 [src/Icons.cpp](src/Icons.cpp). The logo is [assets/logo.svg](assets/logo.svg): the build makes
-the app's icon from it, and the app draws it in the window and in File > Settings > General.
+the app's icon from it, and the app draws it in the window and in Help > About TrackNest.
 
 ## Settings and files the app keeps
 
@@ -209,9 +231,18 @@ round trip that the app shows.
 
 ## Known issues
 
-- **macOS is not verified.** The project has only been built and run on Windows. CI
-  passes on Windows, but GitHub cancelled the macOS jobs because it had no macOS runner
-  available.
+- **Nobody has used the app on a Mac.** GitHub builds it for macOS and runs the unit tests there,
+  and they pass. Audio devices, plugins and how it looks are not verified. The code also suggests
+  that Tracktion gives the app's main thread real-time priority on macOS, which would have to be
+  checked.
+- **CI for macOS is best effort.** When GitHub has no Mac free, that run fails and a release goes
+  without its ZIP for macOS. The one for Windows does not depend on it.
+- **The Windows installer and app are not signed**, as that needs a certificate. SmartScreen warns
+  before it runs them, and Windows names no publisher when it asks for an administrator. The
+  publisher in the list of installed apps, "TrackNest", is a placeholder.
+- **The macOS app is not signed with a developer certificate, and not notarized.** macOS blocks it
+  until you allow it in its settings.
+- **There is no ASIO.** Audio interfaces are used through Windows' own drivers.
 - **Tracktion Engine is pinned to an untagged commit.** Tracktion v3.2.0 with
   JUCE 8.0.6 was replaced by commit `9d622faa` with JUCE 8.0.18, because 8.0.6
   lacks JUCE's security fixes for malformed audio files and bad plugin data, and
@@ -231,14 +262,17 @@ round trip that the app shows.
   device, which blocks exclusive mode.
 - **A plugin that crashes during playback takes the app down with it.** Plugins run
   inside the app; only scanning happens in a separate process. Hosting plugins
-  outside the app is deferred.
+  outside the app (out of process) is deferred. The autosave limits what is lost.
+- **Every VST3 plugin has an Editor button**, even one that has no window of its own. The app says
+  so when you press it. Asking the plugin beforehand can take most of a second, and crashes some.
 - **Loading a plugin freezes the window until it is ready**, about 2.6 s for
   AmpliTube 5. VST3 plugins have to be created on the message thread.
 - **Space plays from a plugin's window only if the plugin does not want the key.** In Guitar
   Rig 7 it works until you click inside the plugin, and AmpliTube 5 keeps every key. Click
   the main window first. There, the shortcuts always work.
 - **Opening a project closes the one before it**, and freezes the window while its plugins
-  load: about 5 s with AmpliTube 5, under 1 s with Guitar Rig 7.
+  load: about 5 s with AmpliTube 5, under 1 s with Guitar Rig 7. Some plugins keep memory when they
+  are closed. With AmpliTube 5 it is about 50 MB for each of the first projects.
 - **Opening some plugins' windows counts as a change.** Plugins announce changes without
   saying what they were. The app ignores that while the plugin's window is closed, but not
   while it is open, as with Guitar Rig 7.
@@ -258,6 +292,11 @@ round trip that the app shows.
   complete silence. The app warns when a recording contains nothing but silence.
 - **Monitoring is off by default and has not been checked by ear.** "Hear armed inputs" is
   covered by the unit tests only.
+- **A microphone and an output that are separate devices do not stay together.** Each has a clock
+  of its own, and no two run at quite the same speed. On the development PC, the ME6S is 0.03 %
+  faster than the headphones, so about once a minute a few hundredths of a second of the recording
+  are lost. The Audio device tab counts it as an input gap. An audio interface that does both
+  avoids it.
 - **What happens when Windows blocks the microphone is not tested.** The privacy setting is
   mentioned in the warning about silence, but it was never switched off to try it.
 - **Only one input device can be used at a time**, and earlier passes of a loop cannot be
@@ -282,19 +321,27 @@ round trip that the app shows.
   project. If you move or delete an imported file, its clips go offline.
 - **Debug builds report a 64-byte leak on exit** if a plugin's editor was opened: one
   accessibility object. Minor, cause not found.
-- **Fixed in M5b: the first undo could appear to do nothing** after a clip was imported,
-  moved or recorded. Tracktion sorts a track's contents a moment later, which had become an
-  undo step of its own. It is now part of the step that caused it.
 - **A MIDI device connected during playback appears once playback stops.** Tracktion
   rebuilds its playback graph to use it, which would stop playback or lose a recording.
 
 ## License
 
+Copyright (C) 2026 TrackNest contributors. The source code is at
+<https://github.com/grogas7/TrackNest>. Help > About TrackNest links to it too. If you publish a
+version of your own, that link has to lead to your source code:
+[docs/RELEASING.md](docs/RELEASING.md#1-set-the-version) says where to change it.
+
 TrackNest is licensed under the GNU Affero General Public License, version 3. See
-[LICENSE](LICENSE). That license also satisfies the open-source terms of both
-dependencies:
+[LICENSE](LICENSE). It comes with no warranty. If you pass on the app, changed or not, you have
+to offer its source code too, also when people only use your version over a network.
+
+That license also satisfies the open-source terms of both dependencies:
 
 | Dependency       | Used under | Also available under   |
 | ---------------- | ---------- | ---------------------- |
 | JUCE 8           | AGPLv3     | JUCE commercial        |
 | Tracktion Engine | GPLv3      | Tracktion commercial   |
+
+They contain other software, whose licenses are in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). That file and the license go along with every
+release.

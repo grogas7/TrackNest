@@ -66,36 +66,61 @@ juce::Point<float> AutomationLane::toScreen (Point point) const
     return { (float) scale.timeToX (point.time), valueToY (point.value) };
 }
 
-std::vector<AutomationLane::Point> AutomationLane::getShownPoints() const
+int AutomationLane::getNumPoints() const
+{
+    return parameter->getCurve().getNumPoints() + (drag.has_value() && drag->isNew ? 1 : 0);
+}
+
+AutomationLane::Point AutomationLane::getPoint (int index) const
 {
     const auto& curve = parameter->getCurve();
-    std::vector<Point> points;
-
-    for (int i = 0; i < curve.getNumPoints(); ++i)
-        points.push_back ({ curve.getPointTime (i), curve.getPointValue (i) });
 
     if (drag.has_value())
     {
-        const auto position = points.begin() + juce::jmin (drag->index, (int) points.size());
+        // The curve can become shorter during the drag, as undo works in the middle of one.
+        const auto dragged = drag->isNew ? juce::jmin (drag->index, curve.getNumPoints()) : drag->index;
 
-        if (drag->isNew)
-            points.insert (position, drag->point);
-        else if (position != points.end())
-            *position = drag->point;
+        if (index == dragged)
+            return drag->point;
+
+        if (drag->isNew && index > dragged)
+            --index;
     }
 
-    return points;
+    return { curve.getPointTime (index), curve.getPointValue (index) };
+}
+
+int AutomationLane::findFirstPointFrom (te::TimePosition time) const
+{
+    auto start = 0, end = getNumPoints();
+
+    while (start < end)
+    {
+        const auto middle = (start + end) / 2;
+
+        if (getPoint (middle).time < time)
+            start = middle + 1;
+        else
+            end = middle;
+    }
+
+    return start;
 }
 
 int AutomationLane::findPointAt (juce::Point<float> position) const
 {
-    const auto points = getShownPoints();
+    const auto numPoints = getNumPoints();
     auto nearest = -1;
     auto nearestDistance = kGrabRadius;
 
-    for (int i = 0; i < (int) points.size(); ++i)
+    for (int i = findFirstPointFrom (scale.xToTime (position.x - kGrabRadius)); i < numPoints; ++i)
     {
-        if (const auto distance = toScreen (points[(size_t) i]).getDistanceFrom (position); distance <= nearestDistance)
+        const auto point = toScreen (getPoint (i));
+
+        if (point.x > position.x + kGrabRadius)
+            break;
+
+        if (const auto distance = point.getDistanceFrom (position); distance <= nearestDistance)
         {
             nearest = i;
             nearestDistance = distance;
@@ -119,11 +144,11 @@ void AutomationLane::paint (juce::Graphics& g)
     g.setColour (palette::canvas());
     g.fillRect (0, getHeight() - 2, getWidth(), 2);
 
-    const auto points = getShownPoints();
+    const auto numPoints = getNumPoints();
     const auto width = (float) getWidth();
     const auto isEnabled = automation::isEnabled (*parameter);
 
-    if (points.empty())
+    if (numPoints == 0)
     {
         const auto y = valueToY (parameter->getCurrentValue());
         const float dashes[] = { 4.0f, 4.0f };
@@ -136,17 +161,25 @@ void AutomationLane::paint (juce::Graphics& g)
     const auto range = parameter->valueRange.getRange();
     const auto isBent = std::abs (parameter->valueRange.convertTo0to1 (range.getStart() + range.getLength() * 0.5f) - 0.5f) > 0.001f;
 
+    // Only the part being repainted, which while playing is a strip as wide as the playhead, and
+    // one more point at each side for its lines to come from and go to.
+    const auto visible = g.getClipBounds().toFloat().expanded (kPointRadius + 1.0f, 0.0f);
+    const auto firstIndex = juce::jmax (0, findFirstPointFrom (scale.xToTime (visible.getX())) - 1);
+    const auto lastIndex = juce::jmin (numPoints - 1, findFirstPointFrom (scale.xToTime (visible.getRight())));
+
     juce::Path line;
-    const auto first = toScreen (points.front());
-    line.startNewSubPath (juce::jmin (0.0f, first.x), first.y);
+    auto from = getPoint (firstIndex);
+    const auto first = toScreen (from);
+    const auto left = firstIndex == 0 ? juce::jmin (0.0f, first.x) : first.x;
+    line.startNewSubPath (left, first.y);
     line.lineTo (first);
 
-    for (size_t i = 1; i < points.size(); ++i)
+    for (int i = firstIndex + 1; i <= lastIndex; ++i)
     {
-        const auto from = points[i - 1], to = points[i];
+        const auto to = getPoint (i);
         const auto start = toScreen (from), end = toScreen (to);
 
-        if (isBent && end.x > 0.0f && start.x < width)
+        if (isBent && end.x > visible.getX() && start.x < visible.getRight())
         {
             const auto numSteps = juce::jlimit (1, 200, juce::roundToInt ((end.x - start.x) / 6.0f));
 
@@ -159,18 +192,20 @@ void AutomationLane::paint (juce::Graphics& g)
         }
 
         line.lineTo (end);
+        from = to;
     }
 
-    const auto last = toScreen (points.back());
-    line.lineTo (juce::jmax (width, last.x), last.y);
+    const auto last = toScreen (from);
+    const auto right = lastIndex == numPoints - 1 ? juce::jmax (width, last.x) : last.x;
+    line.lineTo (right, last.y);
 
     const auto colour = isEnabled ? trackColours::get (*track) : palette::mutedText();
 
     if (isEnabled)
     {
         auto area = line;
-        area.lineTo (juce::jmax (width, last.x), (float) getHeight());
-        area.lineTo (juce::jmin (0.0f, first.x), (float) getHeight());
+        area.lineTo (right, (float) getHeight());
+        area.lineTo (left, (float) getHeight());
         area.closeSubPath();
         g.setColour (colour.withAlpha (0.16f));
         g.fillPath (area);
@@ -181,11 +216,11 @@ void AutomationLane::paint (juce::Graphics& g)
 
     const auto active = drag.has_value() ? drag->index : hoveredPoint;
 
-    for (int i = 0; i < (int) points.size(); ++i)
+    for (int i = firstIndex; i <= lastIndex; ++i)
     {
-        const auto centre = toScreen (points[(size_t) i]);
+        const auto centre = toScreen (getPoint (i));
 
-        if (centre.x < -kPointRadius || centre.x > width + kPointRadius)
+        if (centre.x < visible.getX() || centre.x > visible.getRight())
             continue;
 
         const auto dot = juce::Rectangle<float> (kPointRadius * 2.0f, kPointRadius * 2.0f).withCentre (centre);
@@ -195,9 +230,9 @@ void AutomationLane::paint (juce::Graphics& g)
         g.drawEllipse (dot, 1.5f);
     }
 
-    if (juce::isPositiveAndBelow (active, (int) points.size()))
+    if (juce::isPositiveAndBelow (active, numPoints))
     {
-        const auto& point = points[(size_t) active];
+        const auto point = getPoint (active);
         const auto centre = toScreen (point);
         auto label = juce::Rectangle<int> (110, 16).withPosition (juce::roundToInt (centre.x) + 8, juce::roundToInt (centre.y) - 18);
 
@@ -239,28 +274,30 @@ void AutomationLane::mouseDown (const juce::MouseEvent& e)
     if (e.getNumberOfClicks() < 2)
         addedByFirstClick = index < 0;
 
-    const auto points = getShownPoints();
+    const auto numPoints = getNumPoints();
     Drag started;
 
     if (index >= 0)
     {
         started.index = index;
-        started.point = points[(size_t) index];
+        started.point = getPoint (index);
         started.grabOffset = toScreen (started.point) - e.position;
     }
     else
     {
         started.isNew = started.hasMoved = true;
         started.point = { scale.xToTime (e.position.x), yToValue (e.position.y) };
-        started.index = (int) std::distance (points.begin(),
-                                             std::find_if (points.begin(), points.end(),
-                                                           [&] (const auto& p) { return p.time > started.point.time; }));
+        started.index = findFirstPointFrom (started.point.time);
+
+        // After any that are at the same time.
+        while (started.index < numPoints && getPoint (started.index).time == started.point.time)
+            ++started.index;
     }
 
     // A point stays between its neighbours.
-    const auto next = (size_t) (started.isNew ? started.index : started.index + 1);
-    started.limits = { started.index > 0 ? points[(size_t) started.index - 1].time : te::TimePosition(),
-                       next < points.size() ? points[next].time : te::Edit::getMaximumEditEnd() };
+    const auto next = started.isNew ? started.index : started.index + 1;
+    started.limits = { started.index > 0 ? getPoint (started.index - 1).time : te::TimePosition(),
+                       next < numPoints ? getPoint (next).time : te::Edit::getMaximumEditEnd() };
 
     drag = started;
     repaint();

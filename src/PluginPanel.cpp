@@ -53,7 +53,10 @@ public:
     {
         auto* external = dynamic_cast<te::ExternalPlugin*> (plugin.get());
         auto* instance = external != nullptr ? external->getAudioPluginInstance() : nullptr;
-        editorButton.setEnabled (instance != nullptr && instance->hasEditor());
+
+        // Not whether it has an editor: to find out, JUCE has a VST3 plugin make one, which can
+        // take most of a second and crashes some.
+        editorButton.setEnabled (instance != nullptr);
         isMissing = external != nullptr && external->isMissing();
 
         // Lit while the plugin is on.
@@ -116,7 +119,8 @@ PluginPanel::PluginPanel (PlaybackSession& s, EditCommands& c)
     : session (s),
       commands (c),
       scanner (s.getPluginScanner()),
-      parameterPanel (c)
+      parameterPanel (c),
+      watcher (c.getEdit(), [this] { refreshChain(); })
 {
     widgets::style (title, fonts::title(), Token::text);
     widgets::style (status, fonts::caption(), Token::secondaryText);
@@ -226,23 +230,7 @@ void PluginPanel::changeListenerCallback (juce::ChangeBroadcaster* source)
 
 void PluginPanel::trackChanged()
 {
-    auto* current = commands.getCurrentTrack();
-
-    if (track.get() != current)
-    {
-        trackListener.reset();
-        track = current;
-
-        if (track != nullptr)
-            trackListener = std::make_unique<te::LambdaValueTreeAllEventListener> (track->state, [this] { triggerAsyncUpdate(); });
-    }
-
-    refreshChain();
-}
-
-// The Edit announces a change part-way through making it, so wait until it is done.
-void PluginPanel::handleAsyncUpdate()
-{
+    track = commands.getCurrentTrack();
     refreshChain();
 }
 

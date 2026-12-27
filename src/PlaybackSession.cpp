@@ -241,9 +241,11 @@ void PlaybackSession::togglePlayback()
         const auto position = transport.getPosition().inSeconds();
         transport.stop (false, false);
         logMessage ("Stopped at " + juce::String (position, 3) + " s");
+        audioDevice.logLoad();
         return;
     }
 
+    audioDevice.resetLoad();
     transport.play (false);
 
     if (! transport.isPlaying())
@@ -260,7 +262,13 @@ void PlaybackSession::togglePlayback()
 juce::Result PlaybackSession::toggleRecording()
 {
     if (! recorder->isRecording())
+    {
+        // Recording from stop starts playback as well.
+        if (! edit->getTransport().isPlaying())
+            audioDevice.resetLoad();
+
         return recorder->start();
+    }
 
     recorder->stop();
     return juce::Result::ok();

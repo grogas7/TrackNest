@@ -18,6 +18,7 @@ public:
         testSound();
         testLanes();
         testMouse();
+        testDrawing();
     }
 
 private:
@@ -191,25 +192,116 @@ private:
         expectEquals (curve.getNumPoints(), 1, "but only a point");
     }
 
+    static juce::MouseEvent makeEvent (juce::Component& target, juce::Point<int> from, juce::Point<int> to,
+                                       int button = juce::ModifierKeys::leftButtonModifier)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        return { juce::Desktop::getInstance().getMainMouseSource(), to.toFloat(), juce::ModifierKeys (button),
+                 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &target, &target, now, from.toFloat(), now, 1, from != to };
+    }
+
     static void drag (juce::Component& target, juce::Point<int> from, juce::Point<int> to,
                       int button = juce::ModifierKeys::leftButtonModifier)
     {
-        const auto now = juce::Time::getCurrentTime();
-        const auto makeEvent = [&] (juce::Point<int> point)
-        {
-            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), point.toFloat(), juce::ModifierKeys (button),
-                                     1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &target, &target, now, from.toFloat(), now, 1, from != to);
-        };
-
-        target.mouseDown (makeEvent (from));
+        target.mouseDown (makeEvent (target, from, from, button));
 
         if (from != to)
         {
-            target.mouseDrag (makeEvent (from + (to - from) / 2));
-            target.mouseDrag (makeEvent (to));
+            target.mouseDrag (makeEvent (target, from, from + (to - from) / 2, button));
+            target.mouseDrag (makeEvent (target, from, to, button));
         }
 
-        target.mouseUp (makeEvent (to));
+        target.mouseUp (makeEvent (target, from, to, button));
+    }
+
+    /** What the playhead does: it has a narrow strip of the lane drawn again and again. */
+    static int countDifferences (AutomationLane& lane)
+    {
+        const auto draw = [&lane] (int stripWidth)
+        {
+            juce::Image image (juce::Image::ARGB, lane.getWidth(), lane.getHeight(), true, juce::SoftwareImageType());
+
+            for (int x = 0; x < lane.getWidth(); x += stripWidth)
+            {
+                juce::Graphics g (image);
+                g.reduceClipRegion (x, 0, stripWidth, lane.getHeight());
+                lane.paint (g);
+            }
+
+            return image;
+        };
+
+        const auto whole = draw (lane.getWidth()), parts = draw (7);
+        auto numDifferent = 0;
+
+        for (int y = 0; y < lane.getHeight(); ++y)
+        {
+            for (int x = 0; x < lane.getWidth(); ++x)
+            {
+                const auto a = whole.getPixelAt (x, y), b = parts.getPixelAt (x, y);
+
+                if (std::abs (a.getRed() - b.getRed()) + std::abs (a.getGreen() - b.getGreen()) + std::abs (a.getBlue() - b.getBlue()) > 12)
+                    ++numDifferent;
+            }
+        }
+
+        return numDifferent;
+    }
+
+    void testDrawing()
+    {
+        beginTest ("A lane drawn in strips looks the same as one drawn at once");
+        TestEdit t;
+        TimelineScale scale;
+        auto& volume = *t.track (0).getVolumePlugin()->volParam;
+
+        for (int i = 0; i < 300; ++i)
+            volume.getCurve().addPoint (te::TimePosition::fromSeconds (1.0 + i * 0.35), 0.1f + 0.3f * (float) (i % 4), 0.0f, nullptr);
+
+        AutomationLane lane (t.commands, t.track (0), volume, scale);
+        lane.setSize (600, 60);
+
+        for (const auto pixels : { 3.0, 40.0, 900.0 })
+        {
+            for (const auto start : { 0.0, 0.8, 50.0, 104.0, 500.0 })
+            {
+                scale.pixelsPerSecond = pixels;
+                scale.firstVisibleSecond = start;
+                expectEquals (countDifferences (lane), 0, juce::String (pixels) + " pixels per second from " + juce::String (start));
+            }
+        }
+
+        beginTest ("Also while a point is being dragged");
+        scale.pixelsPerSecond = 100.0;
+        scale.firstVisibleSecond = 20.0;
+        const auto numPoints = volume.getCurve().getNumPoints();
+
+        // Between two points, which are 35 pixels apart here.
+        lane.mouseDown (makeEvent (lane, { 322, 50 }, { 322, 50 }));
+        lane.mouseDrag (makeEvent (lane, { 322, 50 }, { 318, 40 }));
+        expectEquals (countDifferences (lane), 0, "a new one");
+        lane.mouseUp (makeEvent (lane, { 322, 50 }, { 318, 40 }));
+        expectEquals (volume.getCurve().getNumPoints(), numPoints + 1);
+        expectEquals (countDifferences (lane), 0, "once it is there");
+
+        lane.mouseDown (makeEvent (lane, { 318, 40 }, { 318, 40 }));
+        lane.mouseDrag (makeEvent (lane, { 318, 40 }, { 312, 10 }));
+        expectEquals (countDifferences (lane), 0, "one that was there");
+        lane.mouseUp (makeEvent (lane, { 318, 40 }, { 312, 10 }));
+        expectEquals (volume.getCurve().getNumPoints(), numPoints + 1, "moved, not added");
+
+        beginTest ("Also if the curve gets shorter in the meantime");
+        scale.firstVisibleSecond = 104.0;       // The last points, with room behind them.
+        lane.mouseDown (makeEvent (lane, { 400, 30 }, { 400, 30 }));
+
+        while (volume.getCurve().getNumPoints() > 5)
+            volume.getCurve().removePoint (5, nullptr);
+
+        expectEquals (countDifferences (lane), 0);
+        scale.firstVisibleSecond = 0.0;
+        expectEquals (countDifferences (lane), 0);
+        lane.mouseUp (makeEvent (lane, { 400, 30 }, { 400, 30 }));
+        expectEquals (volume.getCurve().getNumPoints(), 6);
     }
 };
 

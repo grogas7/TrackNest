@@ -35,6 +35,7 @@ namespace commandIDs
         togglePianoRoll,
         toggleKeyboard,
         insertMidiClip,
-        toggleRecord
+        toggleRecord,
+        showAbout
     };
 }
