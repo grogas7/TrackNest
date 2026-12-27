@@ -1,5 +1,6 @@
 #include "ProjectCommands.h"
 
+#include "BusyNotice.h"
 #include "Log.h"
 #include "MissingAudio.h"
 #include "ProjectFile.h"
@@ -157,9 +158,42 @@ void ProjectCommands::open (const juce::File& file)
     closeThen ([this, file] { load (file); });
 }
 
+void ProjectCommands::openLastProject()
+{
+    const auto file = preferences.getRecentProjects().getFirst();
+
+    if (! preferences.getStartsWithLastProject() || ! file.existsAsFile())
+        return;
+
+    if (preferences.getProjectBeingOpened() != file)
+    {
+        load (file);
+        return;
+    }
+
+    ask (juce::MessageBoxIconType::WarningIcon, "Open the last project",
+         JUCE_APPLICATION_NAME_STRING " stopped while it was opening \"" + file.getFileNameWithoutExtension()
+             + "\" last time. One of the project's plugins may be the reason.\n\nOpen it again?",
+         { "Open", "Start a new project" },
+         [this, file] (int button)
+         {
+             // If not, it asks again the next time, until this or another project has opened.
+             if (button == 0)
+                 runLater ([this, file] { load (file); });
+         });
+}
+
 void ProjectCommands::load (const juce::File& file)
 {
-    if (const auto result = session.openProject (file); result.failed())
+    const BusyNotice notice ("Opening " + file.getFileNameWithoutExtension());
+
+    // A plugin can take the whole app down when it is loaded, and there would be no way in if the
+    // app went on to do the same every time it starts.
+    preferences.setProjectBeingOpened (file);
+    const auto result = session.openProject (file);
+    preferences.setProjectBeingOpened ({});
+
+    if (result.failed())
     {
         showError (result.getErrorMessage());
         return;
@@ -191,7 +225,9 @@ void ProjectCommands::saveAs (Callback callback)
     {
         // The dialog cannot start in a folder that does not exist.
         folder.createDirectory();
-        suggested = folder.getChildFile (session.getProjectName() + projectFile::kExtension);
+
+        // Not the name of a project that is there already: it would look like the same one.
+        suggested = folder.getNonexistentChildFile ("Untitled", projectFile::kExtension);
     }
 
     chooser = std::make_unique<juce::FileChooser> ("Save project as", suggested, kFilePattern);
@@ -364,6 +400,8 @@ void ProjectCommands::offerRecovery (std::function<void()> otherwise)
 
              runLater ([this, backup]
              {
+                 const BusyNotice notice ("Recovering your changes");
+
                  // The backup stays until the recovered project is saved.
                  if (const auto result = session.recoverProject (backup); result.failed())
                      showError (result.getErrorMessage());

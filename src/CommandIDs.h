@@ -36,6 +36,9 @@ namespace commandIDs
         toggleKeyboard,
         insertMidiClip,
         toggleRecord,
-        showAbout
+        showAbout,
+        toggleMetronome,
+        toggleWriteAutomation,
+        toggleSnap
     };
 }

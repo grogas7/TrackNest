@@ -1,15 +1,19 @@
 #include "GlobalRows.h"
 
+#include "Automation.h"
+#include "AutomationMenu.h"
+#include "PluginChain.h"
 #include "TimeGrid.h"
 #include "Widgets.h"
 
 namespace te = tracktion;
 
-GlobalRows::GlobalRows (EditCommands& commands, const TimelineScale& s)
-    : edit (commands.getEdit()),
+GlobalRows::GlobalRows (EditCommands& c, const TimelineScale& s)
+    : commands (c),
+      edit (c.getEdit()),
       scale (s),
-      volume (commands),
-      meter ([&e = commands.getEdit()] { return getMasterMeasurer (e); })
+      volume (c),
+      meter ([&e = c.getEdit()] { return getMasterMeasurer (e); })
 {
     volume.setSliderStyle (juce::Slider::LinearHorizontal);
     volume.onDisplayChange = [this] { volumeText.setText (volume.getValueText(), juce::dontSendNotification); };
@@ -24,14 +28,63 @@ GlobalRows::GlobalRows (EditCommands& commands, const TimelineScale& s)
     meter.setTitle ("Master level");
     addAndMakeVisible (meter);
 
+    automationButton.setTooltip ("Show automation lanes of the master");
+    automationButton.setIconToken (Token::secondaryText);
+    automationButton.setIconProportion (0.72f);
+    automationButton.onClick = [this]
+    {
+        if (auto* master = edit.getMasterTrack())
+            showAutomationMenu (*master, automationButton);
+    };
+
+    pluginsButton.setTooltip ("Plugins that everything goes through");
+    pluginsButton.setTitle ("Plugins on the master");
+    pluginsButton.onClick = [this]
+    {
+        selectMaster();
+
+        if (onShowPlugins != nullptr)
+            onShowPlugins();
+    };
+
+    for (juce::Button* button : { (juce::Button*) &automationButton, (juce::Button*) &pluginsButton })
+    {
+        widgets::keepFocusAway (*button);
+        addAndMakeVisible (button);
+    }
+
+    setTooltip ("Double-click the tempo to change it");
+
     if (auto plugin = edit.getMasterVolumePlugin())
         volume.setParameter (plugin->volParam);
+
+    refresh();
+}
+
+void GlobalRows::selectMaster()
+{
+    if (auto* master = edit.getMasterTrack())
+        commands.setCurrentTrack (*master);
+}
+
+void GlobalRows::refresh()
+{
+    if (auto* master = edit.getMasterTrack())
+    {
+        const auto numPlugins = pluginChain::getUserPlugins (*master).size();
+        pluginsButton.setButtonText ("FX " + juce::String (numPlugins));
+        pluginsButton.setToggleState (numPlugins > 0, juce::dontSendNotification);
+        automationButton.setToggleState (automation::hasPoints (*master), juce::dontSendNotification);
+    }
+
+    repaint();
 }
 
 void GlobalRows::setStripShown (bool shouldBeShown)
 {
     isStripShown = shouldBeShown;
     meter.setVisible (shouldBeShown);
+    pluginsButton.setVisible (shouldBeShown);
     resized();
     repaint();
 }
@@ -45,9 +98,18 @@ void GlobalRows::paint (juce::Graphics& g)
     g.setColour (palette::lane());
     g.fillRect (lanes);
 
+    auto* master = edit.getMasterTrack();
+
     for (const auto* name : { "Tempo", "Master" })
     {
         const auto row = rows.removeFromTop (metrics::globalRowHeight);
+
+        if (master != nullptr && name[0] == 'M' && commands.isCurrent (*master))
+        {
+            g.setColour (palette::raised().interpolatedWith (palette::selection(), 0.15f));
+            g.fillRect (row.withWidth (metrics::trackHeaderWidth));
+        }
+
         g.setColour (palette::secondaryText());
         g.setFont (fonts::body());
         g.drawText (name, row.withWidth (metrics::trackHeaderWidth).withTrimmedLeft (14), juce::Justification::centredLeft);
@@ -83,11 +145,26 @@ void GlobalRows::paint (juce::Graphics& g)
     }
 }
 
+void GlobalRows::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.y >= metrics::globalRowHeight)
+        selectMaster();
+}
+
+void GlobalRows::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (e.y < metrics::globalRowHeight && onEditTempo != nullptr)
+        onEditTempo();
+}
+
 void GlobalRows::resized()
 {
     auto master = getLocalBounds().withTrimmedTop (metrics::globalRowHeight).withHeight (metrics::globalRowHeight - 1);
-    auto header = master.removeFromLeft (metrics::trackHeaderWidth).withTrimmedLeft (66).withTrimmedRight (8);
+    auto header = master.removeFromLeft (metrics::trackHeaderWidth).withTrimmedLeft (62).withTrimmedRight (8);
+    automationButton.setBounds (header.removeFromLeft (22).withSizeKeepingCentre (22, 20));
     volumeText.setBounds (header.removeFromRight (62));
     volume.setBounds (header.reduced (0, 4));
-    meter.setBounds (master.removeFromRight (metrics::trackStripWidth).reduced (8, 7));
+    auto strip = master.removeFromRight (metrics::trackStripWidth);
+    pluginsButton.setBounds (strip.removeFromLeft (52).reduced (6, 3));
+    meter.setBounds (strip.reduced (8, 7));
 }

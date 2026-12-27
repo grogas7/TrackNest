@@ -8,7 +8,8 @@
 
     Click empty space to draw a note and drag to lengthen it. Drag a note to move it, or
     its right edge to change its length. Shift-drag over empty space selects several.
-    Right-click, double-click or Delete removes notes. As in the timeline, a drag changes
+    Right-click, double-click or Delete removes notes, and the usual shortcuts copy, cut,
+    paste and duplicate them. As in the timeline, a drag changes
     the Edit once, when the mouse is let go.
 
     Times are in beats of the Edit, so the grid lines up with its bars wherever the clip
@@ -51,6 +52,15 @@ public:
     void quantise();
     void deleteSelected();
     void selectAll();
+
+    void copySelected();
+    void cutSelected();
+
+    /** At the playhead if that is in the clip, or else after what is selected. */
+    void paste();
+
+    /** Repeats the selected notes straight after themselves, on the grid. */
+    void duplicateSelected();
 
     std::function<void()> onSelectionChange;
     std::function<void (double factor, float x)> onZoom;
@@ -102,11 +112,14 @@ private:
     double getGridBeats() const                         { return snapBeats > 0 ? snapBeats : 0.25; }
     double snap (double beat) const;
     double snapDown (double beat) const;
+    double getNextLine (double beat) const;
 
     juce::Array<tracktion::MidiNote*> getSelectedNotes() const;
     void setSelected (juce::Array<juce::ValueTree>);
     void moveSelected (double beatDelta, int pitchDelta);
     void resizeSelected (double beatDelta);
+    std::vector<Clipboard::Note> copyOfSelection (double& firstStart, double& lastEnd) const;
+    void insertNotes (const juce::String& stepName, const std::vector<Clipboard::Note>&, double start);
     void audition (int pitch, int velocity);
     void stopAudition();
 

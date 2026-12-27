@@ -3,8 +3,8 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Version 0.1.0: milestones 0 to 7 are done on Windows.** Arrange audio and MIDI on several tracks, with VST3 plugins on
-each, and mix them with sends, return tracks and automation. Audio and MIDI can be
+**Version 0.1.1: milestones 0 to 7.1 are done on Windows.** Arrange audio and MIDI on several tracks,
+with VST3 plugins on each, and mix them with sends, return tracks and automation. Audio and MIDI can be
 recorded, and MIDI edited in a piano roll. Projects can be saved and opened again. The look
 of the app can be changed, down to single colours. [docs/ROADMAP.md](docs/ROADMAP.md) has what
 was done when, and [Known issues](#known-issues) what is missing.
@@ -22,6 +22,10 @@ The [Releases](https://github.com/grogas7/TrackNest/releases) page has the downl
 **The files are not signed yet.** Windows may say that it protected your PC: choose More info,
 then Run anyway. On macOS, try to open the app once, then allow it under System Settings >
 Privacy & Security.
+
+**If you have 0.1.0**, close the app and run the 0.1.1 installer, which replaces it. There is no need to
+uninstall first. Projects saved with 0.1.0 open with their plugins: those only seemed to be gone, as
+the app did not open the project again when it started.
 
 Uninstalling leaves your projects, recordings and settings alone. They are in the folders
 [listed below](#settings-and-files-the-app-keeps), also with the portable version.
@@ -76,7 +80,11 @@ File > Insert test tone adds a 440 Hz tone for quick checks.
 | Play or stop | Space |
 | Move the playhead | Click the ruler, or Home for the start |
 | Set the loop region | Drag along the strip above the ruler's numbers |
-| Select more clips | Shift-click |
+| Change the tempo | Click it in the transport bar, or the 4/4 below it for the beats in a bar |
+| Switch the metronome on or off | C. Right-click its button for a count-in and the volume |
+| Write automation while playing | W, then move faders, knobs or plugins. Right-click its button for touch or latch |
+| Select several clips | Shift-click, or drag a box over empty space |
+| Snap to the grid, or not | G, or the magnet above the tracks. Hold Alt for once not to |
 | Move a clip | Drag it, to another track if you like |
 | Trim a clip | Drag either edge |
 | Split, delete, duplicate | S, Delete, Ctrl+D |
@@ -102,23 +110,45 @@ tabs have the current track's plugins, with their editors and parameters, and th
 device, with the latency, how hard the computer works, and whether the sound broke up. The
 transport is along the bottom, with the time, the bar and beat, and the tempo.
 
+**The grid.** While the magnet is on, clips, their edges, automation points, dropped files and the
+loop stop at the lines you see. Zoom in for finer ones. The piano roll has a grid of its own.
+
+**Clips on top of each other.** A clip that you move, paste, trim or record over another one takes
+its place: the one below is cut back, or split around it. Undo brings it back. Audio and MIDI clips
+do not cut each other, as a track can play both.
+
+**Copying.** Clips can be pasted into another project: copy, open the other one, paste. Notes keep
+their place in the beat there, and audio its speed. In the piano roll, the same shortcuts copy, cut,
+paste and duplicate notes.
+
 **Mixer.** Each track has a strip with its plugins, sends, pan, fader, level meter, MIDI
 input and output. A return track collects what other tracks send to it, or have as their
 output, so that they can share an effect or a fader. Add one with + Return, then use
 + Send on a track, or the button marked with an arrow to change where the track goes.
 Click a send's name to put it before or after the fader. Routes that would feed back are
-greyed out.
+greyed out. Solo a return track to hear just what is sent to it, without the tracks that send it.
+
+**The master** has plugins too, which everything goes through. Click "No plugins" on its strip, or
+FX in the Master row above the tracks, then add them as for a track. The curve icon in that row
+shows lanes for its fader, pan and plugins.
 
 **Automation.** Press the curve icon on a track to choose what to automate: volume, pan, sends or any
 plugin parameter. In the lane that appears, click to add a point, drag to move it, and
 right-click or double-click to delete it. While two or more points control a fader, it
 follows them and cannot be moved; On in the lane's header switches them off.
 
+You can also play it in: press W, start playback, and move a fader, a knob, or a control in a
+plugin's window. Touch, the usual way, writes while you hold the control and then goes back to the
+curve that was there, if any. Latch goes on with the last value until playback stops. It is always off in a project
+that was just opened.
+
 **MIDI.** Add an instrument from the browser. The 4OSC synth is built in, so this
 works with no plugins installed. Press MIDI on the track to arm it: it then plays whatever
 comes from your MIDI keyboard, or from the on-screen one. In the piano roll, click to
 draw a note, drag to move it, drag its right edge to change its length, and right-click
 or press Delete to remove it. Shift-drag selects several, and the arrow keys move them.
+
+In a plugin's window, Space plays and stops too, unless you are typing in one of its text boxes.
 
 New plugins are found at launch; Rescan checks every one again, including any that failed
 before. Buffer sizes the device refuses are greyed out, and your choice of device is kept
@@ -134,28 +164,35 @@ audio load and dropouts each time it stops:
 
 `ctest --preset debug` runs the unit tests, which cover editing, undo, the mouse on the
 timeline, automation lanes and piano roll, audio and MIDI recording, what mixing and
-routing do to the sound, saving and opening projects, colour schemes, and a large project.
-They are part of the debug app, so build that first. `TrackNest --run-tests=Projects` runs one
-group on its own.
+routing do to the sound, saving and opening projects with their plugins, writing automation, colour
+schemes, and a large project. They use a made-up plugin in place of VST3 ones, and also try the ones
+that TrackNest has found on your computer, if any. They are part of the debug app, so build that first.
+`TrackNest --run-tests=Projects` runs one group on its own.
 
 ## Projects
 
+The app starts with the project you had open last. File > Settings > General can change that to a new
+one. If the app stopped while it was opening a project, it asks before it tries again.
+
 A project is one `.tracktionedit` file, in Tracktion Engine's own XML format. It holds the
 tracks, clips, notes, plugins with their settings, sends, outputs, automation, the mix, the
-tempo and the loop. New ones are offered a place in `Documents/TrackNest Projects`, which you can
-change in the settings.
+tempo, the loop, the metronome, and which part of the timeline you were looking at. New ones are
+offered a place in `Documents/TrackNest Projects`, which you can change in the settings.
 
 - **Audio is not inside the file**, only the paths to it. Audio in the project's folder, or
   in a folder below it, is found again if you move or copy the whole folder.
 - **Recordings** made before the first save are copied to `<project name> Recordings` beside
-  the project. Later ones go there directly.
+  the project. Later ones go there directly. File > Settings > File Locations > Clean up finds the ones
+  that no project uses any more, shows them, and moves them to the recycle bin if you agree.
 - **If audio is missing** when a project opens, the app lists it and asks where it is. Find
   one file and the others in the same folder are found too. You can also leave the clips
   offline: they stay in place, silent, until you use File > Find missing audio.
 - **If a plugin is missing**, the project keeps its settings, and it comes back once the
   plugin is installed and scanned.
 - **A star in the title** means there are unsaved changes. The app asks about them before it
-  closes the project. Undo starts afresh in each project you open.
+  closes the project. Undo starts afresh in each project you open. Opening a plugin's window is not a
+  change. AmpliTube does not say when you turn its knobs, so using its window counts as one.
+- **No track is armed** when a project opens, so a microphone is never on by surprise.
 - **Autosave** keeps a backup of unsaved changes, every 5 minutes unless you change that. It
   never touches your project file. If the app or the computer crashes, the app offers to
   recover the backup the next time it starts.
@@ -185,12 +222,14 @@ the app's icon from it, and the app draws it in the window and in Help > About T
 ## Settings and files the app keeps
 
 File > Settings also has the audio device, the folders searched for VST3 plugins, a list of
-the shortcuts, the project folder, and how often to autosave. The app keeps its files in
-`%APPDATA%\TrackNest` on Windows and `~/Library/TrackNest` on macOS:
+the shortcuts, the project folder, and how often to autosave. The window's size and place and the
+panels that are open are remembered by themselves. The app keeps its files in
+`%APPDATA%\TrackNest` on Windows and `~/Library/TrackNest` on macOS. To keep them somewhere else, start
+it with `--data-folder=` and the full path of a folder.
 
 | File | Has |
 | --- | --- |
-| `Preferences.xml` | The settings above, the appearance, favourite plugins and recent projects |
+| `Preferences.xml` | The settings above, the appearance, the window, favourite plugins and recent projects |
 | `Settings.xml` | Tracktion's settings: the audio device, inputs, and plugins found |
 | `Autosave` | The backup of unsaved changes, and the last one you chose not to recover |
 | `Recordings` | Audio recorded in projects that were not saved yet |
@@ -223,8 +262,10 @@ MIDI at the same time.
 - You do not hear the input while recording, so that a microphone near speakers cannot feed
   back. With headphones on, you can switch on "Hear armed inputs" in the Audio device tab.
 - In a loop, the clip gets the last complete pass. The other passes stay in the folder.
-- If nothing but silence came in, the app says so. On Windows, check Settings > Privacy &
-  security > Microphone > Let desktop apps access your microphone.
+- For a count-in of one or two bars, right-click the metronome button. It is heard even with the
+  metronome off, and the recording starts where the playhead was.
+- If Windows' privacy settings block audio inputs, the app says so before it records, and opens the
+  right page. If nothing but silence came in, it says so afterwards.
 
 The microphone is open even when no track is armed, because input latency is half of the
 round trip that the app shows.
@@ -242,7 +283,10 @@ round trip that the app shows.
   publisher in the list of installed apps, "TrackNest", is a placeholder.
 - **The macOS app is not signed with a developer certificate, and not notarized.** macOS blocks it
   until you allow it in its settings.
-- **There is no ASIO.** Audio interfaces are used through Windows' own drivers.
+- **There is no ASIO.** Audio interfaces are used through Windows' own drivers. ASIO needs
+  Steinberg's SDK, which is not included and not downloaded. To build with it yourself, get the SDK from
+  Steinberg, check its licence, set `JUCE_ASIO=1` and add the SDK's `common` folder to the include
+  paths. This is not tested.
 - **Tracktion Engine is pinned to an untagged commit.** Tracktion v3.2.0 with
   JUCE 8.0.6 was replaced by commit `9d622faa` with JUCE 8.0.18, because 8.0.6
   lacks JUCE's security fixes for malformed audio files and bad plugin data, and
@@ -262,61 +306,53 @@ round trip that the app shows.
   device, which blocks exclusive mode.
 - **A plugin that crashes during playback takes the app down with it.** Plugins run
   inside the app; only scanning happens in a separate process. Hosting plugins
-  outside the app (out of process) is deferred. The autosave limits what is lost.
+  outside the app (out of process) is deferred. The autosave limits what is lost, and a project
+  whose plugin crashes while it opens is not opened by itself the next time.
 - **Every VST3 plugin has an Editor button**, even one that has no window of its own. The app says
   so when you press it. Asking the plugin beforehand can take most of a second, and crashes some.
-- **Loading a plugin freezes the window until it is ready**, about 2.6 s for
-  AmpliTube 5. VST3 plugins have to be created on the message thread.
-- **Space plays from a plugin's window only if the plugin does not want the key.** In Guitar
-  Rig 7 it works until you click inside the plugin, and AmpliTube 5 keeps every key. Click
-  the main window first. There, the shortcuts always work.
-- **Opening a project closes the one before it**, and freezes the window while its plugins
-  load: about 5 s with AmpliTube 5, under 1 s with Guitar Rig 7. Some plugins keep memory when they
-  are closed. With AmpliTube 5 it is about 50 MB for each of the first projects.
-- **Opening some plugins' windows counts as a change.** Plugins announce changes without
-  saying what they were. The app ignores that while the plugin's window is closed, but not
-  while it is open, as with Guitar Rig 7.
-- **Which tracks are armed is saved too**, so a project can open with its microphone armed.
-- **Clips cannot be pasted into another project**, as opening it empties the clipboard.
-- **Zoom and scroll position are not saved** with a project.
-- **Some changes cannot be undone:** moving a VST3 plugin's parameter by hand, which
-  inputs a track has and whether it is armed, the playhead and loop, and the audio device
-  settings. Undo is off while recording.
-- **Recordings are never deleted by the app.** Saving a project copies the ones it uses and
-  leaves the originals in `%APPDATA%\TrackNest\Recordings`, because undo may still need them. The
-  folder grows until you clear it.
+- **Loading a plugin freezes the window until it is ready**, about 3 s for AmpliTube 5, and so does
+  opening a project that has it. VST3 plugins have to be created on the message thread. A notice says
+  which one is being loaded.
+- **Only Space goes past a plugin's window**, and only on Windows. Guitar Rig 7 and AmpliTube 5 keep
+  the other keys, so click the main window before you use them. On macOS, a plugin that wants Space
+  gets it. For four seconds after you type a letter in a plugin, Space goes to the plugin too.
+- **Some plugins keep memory when they are closed.** With AmpliTube 5 it is about 50 MB for each of the
+  first projects opened after another.
+- **Some changes cannot be undone:** what you do in the window of a plugin that does not report it, such
+  as AmpliTube 5; which inputs a track has and whether it is armed; the playhead and the loop; the
+  metronome; and the audio device settings. Sliders in the Plugins tab can be undone for every plugin.
+  Undo is off while recording.
+- **Clicking in AmpliTube 5's window counts as a change**, even if the click changes nothing, and so it
+  is with every plugin that reports nothing. The app cannot tell, and asking once too often is better
+  than losing a sound.
+- **Clean up does not know every project.** It looks at the open one, the recent ones and those in the
+  project folder. Its list says so, and what it removes can be got back from the recycle bin.
 - **Audio is recorded from inputs 1 + 2, in stereo, unless you choose otherwise.** With a
   single microphone on an audio interface, choose Input 1 on the track, or it is heard on
   one side only.
 - **The ME6S microphone has a noise gate in its hardware**, so in a quiet room it sends
   complete silence. The app warns when a recording contains nothing but silence.
 - **Monitoring is off by default and has not been checked by ear.** "Hear armed inputs" is
-  covered by the unit tests only.
+  covered by the unit tests only. The steps to try it are in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **A microphone and an output that are separate devices do not stay together.** Each has a clock
   of its own, and no two run at quite the same speed. On the development PC, the ME6S is 0.03 %
   faster than the headphones, so about once a minute a few hundredths of a second of the recording
-  are lost. The Audio device tab counts it as an input gap. An audio interface that does both
-  avoids it.
-- **What happens when Windows blocks the microphone is not tested.** The privacy setting is
-  mentioned in the warning about silence, but it was never switched off to try it.
+  are lost. The Audio device tab counts it as an input gap. Use one device for both, such as an
+  audio interface, when it matters. Correcting for it while recording is deferred.
+- **What happens when Windows blocks the microphone is not tested for real.** The app reads the privacy
+  setting and explains it, but it was never switched off to try it.
 - **Only one input device can be used at a time**, and earlier passes of a loop cannot be
   chosen between in the app.
 - **VST3 instruments and real MIDI keyboards are not tested.** The development PC has
-  neither. MIDI was tested with the built-in synth and the on-screen keyboard.
-- **There is no metronome or count-in** to record against.
-- **Soloing a return track on its own is silent**, because the tracks feeding it are not
-  soloed. Solo those instead: returns keep sounding.
-- **The master has no plugins and no automation**, and automation cannot be recorded by
-  moving a fader.
-- **Only the piano roll snaps to a grid.** The timeline does not, for clips or automation.
-- **Notes cannot be copied and pasted** in the piano roll.
-- **Overlapping clips on one track play together.**
-- **Clips cannot be selected by dragging a box around them.** Shift-click instead.
-- **The tempo can be seen but not changed.** It is 120 BPM in 4/4, unless a project says
-  otherwise.
+  neither. MIDI was tested with the built-in synth, the on-screen keyboard, and in the unit tests a
+  made-up plugin instrument.
+- **There is one tempo for the whole project**, and a beat is always a quarter note. Recorded audio does
+  not speed up or slow down with it: its clips stay on their beats, at their own speed.
+- **Clips that already overlap** in a project from before version 0.1.1 still play together. Move one of
+  them to sort it out.
+- **There are no crossfades** between clips that touch.
 - **Shortcuts cannot be changed, and English is the only language.** The settings mark both as
   coming later.
-- **Which panels are open is not remembered** when the app closes.
 - **Clips refer to the imported files where they are.** Only recordings are copied into a
   project. If you move or delete an imported file, its clips go offline.
 - **Debug builds report a 64-byte leak on exit** if a plugin's editor was opened: one

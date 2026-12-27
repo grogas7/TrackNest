@@ -1,91 +1,15 @@
+#include "FakeDevice.h"
 #include "TestEdit.h"
+#include "TestPlugin.h"
 
 #include "../src/AudioInputs.h"
+#include "../src/MicrophoneAccess.h"
 #include "../src/MidiInputs.h"
+#include "../src/PluginChain.h"
 #include "../src/Recorder.h"
+#include "../src/UnusedRecordings.h"
 
 namespace te = tracktion;
-
-namespace
-{
-
-/** An audio device with two inputs, which the test feeds and runs by hand. */
-class FakeDevice final
-{
-public:
-    explicit FakeDevice (te::Engine& e)
-        : engine (e)
-    {
-        auto& manager = engine.getDeviceManager();
-        parameters.sampleRate = 48000.0;
-        parameters.blockSize = 480;
-        device.initialise (parameters);
-        device.prepareToPlay (parameters.sampleRate, parameters.blockSize);
-        manager.setCpuLimitBeforeMuting (1000.0);
-
-        // Tracktion splits the inputs of a hosted device into single ones. Whatever layout
-        // it is asked to apply, it takes the one that HostBehaviour describes.
-        manager.applyWaveDeviceLayout (juce::XmlElement ("LAYOUT"));
-        manager.dispatchPendingUpdates();
-        ((juce::Timer&) manager).timerCallback();       // Lists the MIDI devices. See MidiTests.
-        previousOutput.clear();
-    }
-
-    ~FakeDevice()
-    {
-        engine.getDeviceManager().deviceManager.closeAudioDevice();
-        engine.getDeviceManager().removeHostedAudioDeviceInterface();
-    }
-
-    /** Levels of the tones going into the two inputs. */
-    float left = 0, right = 0;
-
-    /** Instead of the tones, sends the output back in, as a cable between them would. */
-    bool isLoopedBack = false;
-
-    /** Runs the audio callback, and returns the highest level that came out. */
-    float run (double seconds)
-    {
-        juce::AudioBuffer<float> audio (2, parameters.blockSize);
-        juce::MidiBuffer midi;
-        auto loudest = 0.0f;
-
-        for (int block = 0; block < juce::roundToInt (seconds * parameters.sampleRate / parameters.blockSize); ++block)
-        {
-            if (isLoopedBack)
-            {
-                audio.makeCopyOf (previousOutput, true);
-            }
-            else
-            {
-                for (int i = 0; i < parameters.blockSize; ++i)
-                {
-                    const auto sample = (float) std::sin (juce::MathConstants<double>::twoPi * 440.0 * (double) time++ / parameters.sampleRate);
-                    audio.setSample (0, i, sample * left);
-                    audio.setSample (1, i, sample * right);
-                }
-            }
-
-            device.processBlock (audio, midi);
-            previousOutput.makeCopyOf (audio, true);
-            loudest = juce::jmax (loudest, audio.getMagnitude (0, audio.getNumSamples()));
-
-            // Lets the thread that writes the file keep up.
-            juce::Thread::sleep (1);
-        }
-
-        return loudest;
-    }
-
-private:
-    te::Engine& engine;
-    te::HostedAudioDeviceInterface& device { engine.getDeviceManager().getHostedAudioDeviceInterface() };
-    te::HostedAudioDeviceInterface::Parameters parameters;
-    juce::AudioBuffer<float> previousOutput { 2, 480 };
-    juce::int64 time = 0;
-};
-
-} // namespace
 
 class AudioRecordingTests final : public juce::UnitTest
 {
@@ -100,6 +24,12 @@ public:
         testTiming();
         testLoop();
         testProblems();
+        testOverlap();
+        testCountIn();
+        testMetronome();
+        testInstrument();
+        testUnused();
+        testPermission();
     }
 
 private:
@@ -424,6 +354,209 @@ private:
         expect (result.failed() && result.getErrorMessage().contains (folder.getFullPathName()), result.getErrorMessage());
         expect (! recorder.isRecording() && ! t.edit->getTransport().isPlaying());
         folder.deleteFile();
+    }
+
+    void testOverlap()
+    {
+        beginTest ("A recording takes the place of what was there, in the same undo step");
+        TestEdit t;
+        FakeDevice device (t.engine);
+        t.edit->getTransport().ensureContextAllocated();
+        Recorder recorder (*t.edit);
+        t.addTone (0, 0.0);                 // 0 to 2 s
+        audioInputs::setArmed (t.track (0), true);
+        device.left = device.right = 0.5f;
+        t.movePlayhead (1.0);
+        t.edit->getTransport().ensureContextAllocated (true);
+        device.run (0.1);
+        t.edit->getUndoManager().clearUndoHistory();
+        expect (recorder.start().wasOk());
+        device.run (0.5);
+        t.edit->getTransport().stop (false, false);
+        expectEquals (t.numClips (0), 3);
+
+        if (t.numClips (0) != 3)
+            return;
+
+        for (int i = 0; i < 2; ++i)
+            expectWithinAbsoluteError ((t.clip (0, i + 1).getPosition().getStart() - t.clip (0, i).getPosition().getEnd()).inSeconds(), 0.0, 0.0001, "side by side");
+
+        t.commands.undo();
+        expectEquals (t.numClips (0), 1);
+        expectWithinAbsoluteError (t.clip (0, 0).getPosition().getLength().inSeconds(), 2.0, 0.0001);
+        expect (! t.commands.canUndo());
+    }
+
+    void testCountIn()
+    {
+        beginTest ("A count-in is heard, and recording starts after it");
+        TestEdit t;
+        FakeDevice device (t.engine);
+        auto& transport = t.edit->getTransport();
+        transport.ensureContextAllocated();
+        Recorder recorder (*t.edit);
+        audioInputs::setArmed (t.track (0), true);
+        transport.ensureContextAllocated (true);
+        t.edit->setCountInMode (te::Edit::CountIn::oneBar);         // 2 s, and half a beat before that
+        expect (! t.edit->clickTrackEnabled, "also with the metronome off");
+        t.movePlayhead (2.0);
+        device.run (0.1);
+        device.left = device.right = 0.1f;
+        expect (recorder.start().wasOk());
+        expect (device.run (0.2) < 0.001f, "a moment to get ready");
+        expect (device.run (2.0) > 0.05f, "then the clicks");
+        device.left = device.right = 0.4f;
+        expect (device.run (1.0) < 0.001f, "and none once it records");
+        transport.stop (false, false);
+        expectEquals (t.numClips (0), 1);
+
+        if (t.numClips (0) == 1)
+        {
+            auto& clip = t.clip (0, 0);
+            expectWithinAbsoluteError (clip.getPosition().getStart().inSeconds(), 2.0, 0.001, "where the playhead was");
+            expectWithinAbsoluteError (clip.getPosition().getLength().inSeconds(), 0.95, 0.06);
+            const auto audio = read (clip);
+            expectWithinAbsoluteError (audio.getMagnitude (0, audio.getNumSamples() / 2, audio.getNumSamples() / 2 - 480), 0.4f, 0.01f, "without what came in before");
+        }
+
+        beginTest ("Playing after that does not click");
+        audioInputs::setArmed (t.track (0), false);
+        t.commands.undo();
+        device.left = device.right = 0.0f;
+        t.movePlayhead (0.0);
+        transport.ensureContextAllocated (true);
+        transport.play (false);
+        expect (device.run (2.2) < 0.001f);
+        transport.stop (false, false);
+    }
+
+    void testMetronome()
+    {
+        beginTest ("The metronome clicks on the beat, and only while recording if that is chosen");
+        TestEdit t;
+        FakeDevice device (t.engine);
+        auto& transport = t.edit->getTransport();
+        transport.ensureContextAllocated();
+        t.edit->clickTrackEnabled = true;
+        transport.play (false);
+        device.run (0.2);
+        expect (device.run (0.2) < 0.01f, "nothing between beats");
+        expect (device.run (0.2) > 0.05f, "a click on the second");
+        t.edit->clickTrackRecordingOnly = true;
+        device.run (0.2);
+        expect (device.run (0.6) < 0.001f);
+        transport.stop (false, false);
+
+        beginTest ("It is saved with the project, and not in the undo history");
+        expect (! t.commands.canUndo());
+        const auto project = t.folder.getChildFile ("Click.tracktionedit");
+        expect (projectFile::write (*t.edit, project, {}).wasOk());
+        TestEdit o (project);
+        expect (o.edit->clickTrackEnabled && o.edit->clickTrackRecordingOnly);
+        expect (o.getPeakDb (o.render(), 0.0, 2.0) < -90.0f, "and never in a file");
+    }
+
+    void testInstrument()
+    {
+        beginTest ("A plugin instrument plays what comes in and what is in the clips, through the effects after it");
+        TestEdit t;
+        TestPlugin::makeAvailable (t.engine);
+        FakeDevice device (t.engine);
+        auto& track = t.track (0);
+        const auto insert = [&] (bool isInstrument)
+        {
+            auto plugin = t.edit->getPluginCache().createNewPlugin (te::ExternalPlugin::xmlTypeName, TestPlugin::describe (isInstrument));
+            track.pluginList.insertPlugin (plugin, pluginChain::getInsertIndex (track, isInstrument), nullptr);
+            return plugin;
+        };
+
+        auto effect = insert (false), synth = insert (true);
+        expect (pluginChain::getInstrument (track) == synth.get() && track.pluginList.indexOf (synth.get()) < track.pluginList.indexOf (effect.get()));
+        pluginChain::getParameters (*effect)[0]->setNormalisedParameter (0.5f, juce::sendNotification);
+        midiInputs::setArmed (track, true);
+        t.edit->getTransport().ensureContextAllocated (true);
+
+        // Notes are stamped by the clock, which this device does not keep to. So wait for them.
+        const auto becomes = [&device] (bool shouldBeHeard)
+        {
+            for (int i = 0; i < 100; ++i)
+                if ((device.run (0.05) > 0.2f) == shouldBeHeard)
+                    return true;
+
+            return false;
+        };
+
+        expect (becomes (false));
+        midiInputs::sendMessage (t.engine, juce::MidiMessage::noteOn (1, 60, 0.8f));
+        expect (becomes (true), "live");
+        midiInputs::sendMessage (t.engine, juce::MidiMessage::noteOff (1, 60));
+        expect (becomes (false), "until the key is let go");
+        midiInputs::setArmed (track, false);
+
+        auto* clip = t.commands.insertMidiClip (track, seconds (0.0));
+        clip->getSequence().addNote (60, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+        auto audio = t.render();
+        expect (t.getPeakDb (audio, 0.2, 0.9) < -90.0f && t.getPeakDb (audio, 1.6, 2.5) < -90.0f, "silent around the note");
+        const auto clipLevel = t.getPeakDb (audio, 1.1, 1.4);
+        expect (clipLevel > -30.0f, "from a clip");
+        t.commands.setPluginBypassed (*effect, true);
+        expectWithinAbsoluteError (t.getPeakDb (t.render(), 1.1, 1.4), clipLevel + 6.02f, 0.1f, "through the effect");
+    }
+
+    //==============================================================================
+    void testUnused()
+    {
+        beginTest ("Only recordings that no project uses count as unused");
+        TestEdit t;
+        const auto recordings = HostBehaviour::getUnsavedRecordingsFolder (t.engine), projects = t.folder.getChildFile ("Projects");
+        recordings.createDirectory();
+        projects.createDirectory();
+        const auto make = [&] (const juce::String& fileName)
+        {
+            const auto file = recordings.getChildFile (fileName);
+            t.tone.copyFileTo (file);
+            file.setLastModificationTime (juce::Time::getCurrentTime() - juce::RelativeTime::hours (3));
+            return file;
+        };
+
+        const auto open = make ("open.wav"), saved = make ("saved.wav"), backup = make ("backup.wav"), unused = make ("unused.wav"), fresh = make ("fresh.wav");
+        fresh.setLastModificationTime (juce::Time::getCurrentTime());
+        t.commands.importFiles ({ open }, &t.track (0), {});
+
+        {
+            TestEdit other;
+            other.commands.importFiles ({ saved }, &other.track (0), {});
+            expect (projectFile::writeBackup (*other.edit, projects.getChildFile ("Deep/Other.tracktionedit"), {}).wasOk());
+            other.commands.importFiles ({ backup }, &other.track (0), {});
+            expect (projectFile::writeBackup (*other.edit, t.folder.getChildFile ("Recent.tracktionedit"), {}).wasOk());
+        }
+
+        unusedRecordings::Places places;
+        places.recordingFolders.add (recordings);
+        places.projectFolders.add (projects);
+        places.projects.add (t.folder.getChildFile ("Recent.tracktionedit"));
+        places.madeBefore = juce::Time::getCurrentTime() - juce::RelativeTime::hours (1);
+        auto found = unusedRecordings::find (*t.edit, places);
+        expectEquals (found.size(), 1);
+        expect (found[0] == unused);
+        expectEquals (unusedRecordings::getTotalSize (found), unused.getSize());
+
+        // Undoing an import takes it out of the project, and this one is not from today's session.
+        t.commands.undo();
+        expectEquals (unusedRecordings::find (*t.edit, places).size(), 2);
+        places.projects.clear();
+        expectEquals (unusedRecordings::find (*t.edit, places).size(), 3, "a project nobody knows about");
+    }
+
+    void testPermission()
+    {
+        beginTest ("A blocked microphone is explained by the setting that blocks it");
+        expect (microphoneAccess::describe ("Allow", "Allow", "Allow").isEmpty());
+        expect (microphoneAccess::describe ({}, {}, {}).isEmpty(), "on versions of Windows that do not have it");
+        expect (microphoneAccess::describe ("Deny", "Allow", "Allow").contains ("Microphone access"));
+        expect (microphoneAccess::describe ("Allow", "Deny", "Allow").contains ("Let apps access"));
+        const auto desktop = microphoneAccess::describe ("Allow", "Allow", "Deny");
+        expect (desktop.contains ("Let desktop apps access") && desktop.contains ("Privacy & security > Microphone"), desktop);
     }
 };
 

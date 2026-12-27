@@ -65,6 +65,11 @@ public:
 private:
     /** A folder with a button to change it or to look inside. */
     class FolderRow;
+
+    void cleanUpRecordings();
+
+    Preferences& preferences;
+    PlaybackSession& session;
 };
 
 class GeneralPage final : public SettingsPage

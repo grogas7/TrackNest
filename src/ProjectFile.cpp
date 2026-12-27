@@ -1,5 +1,6 @@
 #include "ProjectFile.h"
 
+#include "Automation.h"
 #include "HostBehaviour.h"
 #include "Log.h"
 #include "PluginChain.h"
@@ -13,6 +14,8 @@ namespace
 /** Only backups have it. */
 const juce::Identifier kOriginalFile ("trackNestOriginalFile");
 const juce::Identifier kIsBackup ("trackNestIsBackup");
+
+const juce::String kRecordingsSuffix (" Recordings");
 
 template <typename Function>
 void visitAll (juce::ValueTree tree, const Function& visit)
@@ -88,6 +91,15 @@ juce::Result writeXml (const juce::ValueTree& state, const juce::File& file)
     return juce::Result::ok();
 }
 
+/** Clips can be pasted from another project, and should not depend on it from then on. */
+bool isRecordingOfAProject (const juce::File& audio)
+{
+    const auto folder = audio.getParentDirectory();
+    const auto project = folder.getFileName().upToLastOccurrenceOf (kRecordingsSuffix, false, false);
+
+    return folder.getFileName().endsWith (kRecordingsSuffix) && folder.getSiblingFile (project + projectFile::kExtension).existsAsFile();
+}
+
 /** The project's own copy of a recording, which is made if there is none yet. */
 juce::File collectRecording (const juce::File& recording, const juce::File& folder)
 {
@@ -119,6 +131,9 @@ std::unique_ptr<te::Edit> projectFile::createNew (te::Engine& engine)
     for (auto* track : te::getAudioTracks (*edit))
         trackColours::assign (*track, nullptr);
 
+    // Tracktion starts with it on.
+    automation::setWriteMode (*edit, automation::WriteMode::off);
+
     // Tracktion refuses to loop over nothing, so start with a region to adjust.
     edit->getTransport().setLoopRange ({ te::TimePosition(), te::TimeDuration::fromSeconds (4.0) });
     return edit;
@@ -126,7 +141,7 @@ std::unique_ptr<te::Edit> projectFile::createNew (te::Engine& engine)
 
 juce::File projectFile::getRecordingsFolder (const juce::File& project)
 {
-    return project.getSiblingFile (project.getFileNameWithoutExtension() + " Recordings");
+    return project.getSiblingFile (project.getFileNameWithoutExtension() + kRecordingsSuffix);
 }
 
 //==============================================================================
@@ -157,6 +172,13 @@ juce::Result projectFile::read (const juce::File& file, Contents& contents)
         return juce::File::isAbsolutePath (path) ? path : file.getSiblingFile (path).getFullPathName();
     });
 
+    // A project should not open with a microphone on. Older versions saved which tracks were armed.
+    visitAll (contents.state, [] (juce::ValueTree tree)
+    {
+        if (tree.hasType (te::IDs::INPUTDEVICEDESTINATION))
+            tree.setProperty (te::IDs::armed, false, nullptr);
+    });
+
     const auto original = contents.state[kOriginalFile].toString();
     contents.original = juce::File::isAbsolutePath (original) ? juce::File (original) : juce::File();
 
@@ -179,7 +201,13 @@ std::unique_ptr<te::Edit> projectFile::createEdit (te::Engine& engine, const Con
     // memory too, and lose the audio when the project is saved to another folder.
     te::Edit::Options options { engine, contents.state.createCopy(), id };
     options.numAudioTracks = 0;
-    return te::Edit::createEdit (std::move (options));
+    auto edit = te::Edit::createEdit (std::move (options));
+
+    // As with armed tracks, nobody should find out about this by accident.
+    if (edit != nullptr)
+        automation::setWriteMode (*edit, automation::WriteMode::off);
+
+    return edit;
 }
 
 //==============================================================================
@@ -197,7 +225,8 @@ juce::Result projectFile::write (te::Edit& edit, const juce::File& newFile, cons
         juce::File audio (path);
 
         const auto isRecording = audio.isAChildOf (HostBehaviour::getUnsavedRecordingsFolder (edit.engine))
-                              || (currentFile != juce::File() && audio.isAChildOf (getRecordingsFolder (currentFile)));
+                              || (currentFile != juce::File() && audio.isAChildOf (getRecordingsFolder (currentFile)))
+                              || isRecordingOfAProject (audio);
 
         if (isRecording && ! audio.isAChildOf (recordings) && audio.existsAsFile())
             audio = collectRecording (audio, recordings);

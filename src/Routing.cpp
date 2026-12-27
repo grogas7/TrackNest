@@ -1,5 +1,9 @@
 #include "Routing.h"
 
+#include "HostBehaviour.h"
+
+#include <algorithm>
+
 namespace te = tracktion;
 
 namespace
@@ -95,4 +99,34 @@ void routing::refreshOutputs (te::Edit& edit)
         for (auto* track : te::getAudioTracks (edit))
             if (auto& output = track->getOutput(); ! output.usesDefaultAudioOut() && ! output.outputsToNone())
                 output.updateOutput();
+}
+
+bool routing::isNeededForSolo (te::AuxSendPlugin& send)
+{
+    auto* source = dynamic_cast<te::AudioTrack*> (send.getOwnerTrack());
+    auto* destination = findReturn (send.edit, send.getBusNumber());
+
+    if (source == nullptr || destination == nullptr || source->isMuted (true))
+        return false;
+
+    // The return it goes to, or one further on.
+    for (auto* track : getReturns (send.edit))
+        if (juce::Array<te::AudioTrack*> visited; track->isSolo (false) && reaches (*destination, *track, visited))
+            return true;
+
+    return false;
+}
+
+void routing::updateSolo (te::Edit& edit)
+{
+    // Tracktion does this for solo and mute, but not when a track gets another output.
+    edit.updateMuteSoloStatuses();
+
+    const auto returns = getReturns (edit);
+    const auto isAnySolo = std::any_of (returns.begin(), returns.end(), [] (auto* track) { return track->isSolo (false); });
+    const auto wasAnySolo = HostBehaviour::keepMutedTracksRunning (edit.engine, isAnySolo);
+
+    // Tracktion only asks isNeededForSolo() when it builds what it plays.
+    if (isAnySolo || wasAnySolo)
+        edit.restartPlayback();
 }

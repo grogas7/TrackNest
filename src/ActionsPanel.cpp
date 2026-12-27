@@ -37,8 +37,10 @@ const std::vector<GroupInfo>& getGroups()
         { "Insert", { { importAudio, icons::waveform, true }, { insertMidiClip, icons::notes, true }, { insertTone, icons::tone, false } } },
         { "Tracks", { { addTrack, icons::plus, true }, { addReturnTrack, icons::returnTrack, false }, { removeTrack, icons::minus, false } } },
         { "Clips", { { splitClips, icons::split, true }, { duplicateClips, icons::duplicate, true }, { cutClips, icons::cut, false },
-                     { copyClips, icons::copy, false }, { pasteClips, icons::paste, false }, { deleteClips, icons::bin, true } } },
-        { "Transport", { { returnToStart, icons::toStart, false }, { toggleRecord, icons::record, false } } },
+                     { copyClips, icons::copy, false }, { pasteClips, icons::paste, false }, { deleteClips, icons::bin, true },
+                     { toggleSnap, icons::magnet, false } } },
+        { "Transport", { { returnToStart, icons::toStart, false }, { toggleRecord, icons::record, false },
+                         { toggleMetronome, icons::metronome, false }, { toggleWriteAutomation, icons::automation, false } } },
         { "View", { { zoomIn, icons::plus, false }, { zoomOut, icons::minus, false }, { toggleMixer, icons::mixer, false },
                     { togglePianoRoll, icons::pianoRoll, false }, { toggleKeyboard, icons::keyboard, false } } },
         { "App", { { editSettings, icons::settings, true }, { quitApp, icons::exit, false } } }
@@ -133,7 +135,7 @@ public:
         const juce::String newDetails = juce::String (numTracks) + (numTracks == 1 ? " track" : " tracks") + "  |  "
                                       + juce::String (length / 60) + ":" + juce::String (length % 60).paddedLeft ('0', 2) + " long";
 
-        auto* current = session.getCommands().getCurrentTrack();
+        auto* current = session.getCommands().getCurrentChannel();
         const auto newTrack = current != nullptr ? current->getName() : juce::String ("No track");
         const auto newColour = current != nullptr ? trackColours::get (*current) : palette::mutedText();
 

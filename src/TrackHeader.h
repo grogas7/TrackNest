@@ -38,8 +38,6 @@ private:
         TrackHeader& header;
     };
 
-    void showAutomationMenu();
-
     EditCommands& commands;
     tracktion::AudioTrack::Ptr track;
     bool isStripShown = true;

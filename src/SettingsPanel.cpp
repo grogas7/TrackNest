@@ -28,7 +28,7 @@ SettingsPanel::SettingsPanel (ThemeManager& themes, Preferences& preferences, Pl
          [shortcuts = std::move (shortcuts)] { return std::make_unique<ShortcutsPage> (shortcuts); });
     add ("File Locations", icons::folder(), "Where projects, recordings and the app's own files are.",
          [&preferences, &session] { return std::make_unique<FilesPage> (preferences, session); });
-    add ("General", icons::settings(), "Backups, and what this version is.",
+    add ("General", icons::settings(), "What the app starts with, backups, and what this version is.",
          [&preferences] { return std::make_unique<GeneralPage> (preferences); });
 
     widgets::style (description, fonts::caption(), Token::secondaryText);

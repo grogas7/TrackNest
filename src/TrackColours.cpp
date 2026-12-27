@@ -38,6 +38,9 @@ juce::Colour trackColours::get (te::Track& track)
                                                                     && routing::isReturn (*audioTrack))
         return palette::bus();
 
+    if (track.isMasterTrack())
+        return palette::accent();
+
     const auto place = getPlace (track);
     return place >= 0 ? theme::getTrackColour (place) : palette::mutedText();
 }

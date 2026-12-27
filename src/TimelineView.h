@@ -25,8 +25,22 @@ public:
     /** Called when the user asks for the notes of a MIDI clip, with the clip selected. */
     std::function<void()> onEditNotes;
 
+    /** Called when the user wants to change the tempo. */
+    std::function<void()> onEditTempo;
+
+    /** Whether dragging stops at the lines of the grid, and what to call when the user wants to
+        change that.
+    */
+    void setSnapping (bool);
+    std::function<void (bool)> onSnapChange;
+
     /** Called when the user chooses what the ruler counts. */
     std::function<void (bool showBars)> onRulerUnitChange;
+
+    /** Writes the zoom and the scroll position to the project, which it takes them from when it
+        is made.
+    */
+    void storeView();
 
     /** Above 1 zooms in, keeping the playhead or the middle where it is. */
     void zoom (double factor);
@@ -57,9 +71,11 @@ private:
     TimeRuler ruler;
     GlobalRows globalRows;
     juce::TextButton unitButton;
+    IconButton snapButton { "Snap to grid", icons::magnet() };
     IconButton addTrackButton { "Add track", icons::plus() }, addReturnButton { "Add return track", icons::returnTrack() };
     juce::Label pluginsLabel;
     bool isStripShown = true;
+    int topToRestore = 0;
 
     juce::Viewport viewport;
 

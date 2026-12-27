@@ -199,19 +199,21 @@ void PluginBrowser::refresh()
 
 void PluginBrowser::refreshAddButton()
 {
-    auto* track = session.getCommands().getCurrentTrack();
+    auto* track = session.getCommands().getCurrentChannel();
     const auto row = list.getSelectedRow();
     const auto* entry = juce::isPositiveAndBelow (row, (int) rows.size()) && rows[(size_t) row].entry.has_value() ? &*rows[(size_t) row].entry : nullptr;
 
     // A second instrument would be fed the first one's sound, and usually drop it.
     const auto hasInstrument = track != nullptr && pluginChain::getInstrument (*track) != nullptr;
-    const auto isPossible = track != nullptr && entry != nullptr && ! (hasInstrument && entry->description.isInstrument);
+    const auto isMaster = track != nullptr && track->isMasterTrack();
+    const auto isPossible = track != nullptr && entry != nullptr && ! ((hasInstrument || isMaster) && entry->description.isInstrument);
 
     addButton.setEnabled (isPossible);
     addButton.setButtonText (track != nullptr ? "Add to " + track->getName() : juce::String ("No track"));
     addButton.setTooltip (track == nullptr                      ? juce::String ("Add a track first")
                           : entry == nullptr                    ? juce::String ("Choose a plugin first")
                           : isPossible                          ? "Add " + entry->description.name + " to " + track->getName()
+                          : isMaster                            ? juce::String ("Instruments go on a track, not on the master")
                                                                 : track->getName() + " already has an instrument");
 }
 
@@ -319,7 +321,7 @@ void PluginBrowser::listBoxItemDoubleClicked (int index, const juce::MouseEvent&
 
 void PluginBrowser::addSelected()
 {
-    auto* track = session.getCommands().getCurrentTrack();
+    auto* track = session.getCommands().getCurrentChannel();
     const auto index = list.getSelectedRow();
 
     if (track == nullptr || ! juce::isPositiveAndBelow (index, (int) rows.size()) || ! rows[(size_t) index].entry.has_value())
@@ -329,7 +331,9 @@ void PluginBrowser::addSelected()
 
     if (entry.isBuiltIn)
     {
-        session.addBuiltInSynth (*track);
+        if (auto* audioTrack = dynamic_cast<tracktion::AudioTrack*> (track))
+            session.addBuiltInSynth (*audioTrack);
+
         showStatus ("Added the 4OSC synth. Press MIDI on the track to play it.", false);
         return;
     }

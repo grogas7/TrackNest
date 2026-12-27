@@ -1,5 +1,7 @@
 #include "DevicePanel.h"
 
+#include "BusyNotice.h"
+#include "MicrophoneAccess.h"
 #include "Widgets.h"
 
 #include <set>
@@ -68,7 +70,7 @@ DevicePanel::DevicePanel (AudioDeviceSettings& s)
     addRow (bufferSize, "Buffer size", [this] { showResult (settings.setBufferSize (bufferSize.box.getSelectedId())); });
 
     settings.getChangeBroadcaster().addChangeListener (this);
-    refresh();
+    showResult (juce::Result::ok());
     timerCallback();
     startTimerHz (4);
 }
@@ -284,15 +286,25 @@ void DevicePanel::changeMode (const juce::String& newMode)
     // The switch blocks for over a second, so let the message appear first.
     juce::Timer::callAfterDelay (60, [safeThis = juce::Component::SafePointer (this), newMode]
     {
-        if (safeThis != nullptr)
-            safeThis->showResult (safeThis->settings.setMode (newMode));
+        if (safeThis == nullptr)
+            return;
+
+        const auto result = [&]
+        {
+            const BusyNotice notice ("Switching the audio device");
+            return safeThis->settings.setMode (newMode);
+        }();
+
+        safeThis->showResult (result);
     });
 }
 
 void DevicePanel::showResult (const juce::Result& result)
 {
-    message.setText (result.wasOk() ? juce::String()
-                                    : result.getErrorMessage() + "\nThe previous settings were kept.",
+    // An input that opens can still be one that Windows keeps silent.
+    message.setText (result.failed()                             ? result.getErrorMessage() + "\nThe previous settings were kept."
+                     : settings.getInputDevice().isNotEmpty()    ? microphoneAccess::findProblem()
+                                                                 : juce::String(),
                      juce::dontSendNotification);
 
     // A refused change leaves the box showing the refused choice.

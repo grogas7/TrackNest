@@ -1,7 +1,9 @@
 #include "MainComponent.h"
 
 #include "AboutPanel.h"
+#include "AudioInputs.h"
 #include "CommandIDs.h"
+#include "MicrophoneAccess.h"
 #include "MissingAudio.h"
 #include "SettingsPanel.h"
 
@@ -13,7 +15,7 @@ constexpr double kAnimationMs = 140.0;
 
 } // namespace
 
-MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, ThemeManager& t, const View& view)
+MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, ThemeManager& t, const Workspace& workspace)
     : session (s),
       projects (p),
       preferences (prefs),
@@ -27,7 +29,7 @@ MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preference
       mixer (commands),
       pianoRoll (commands),
       keyboard (commands),
-      panelSizes (view.sizes),
+      panelSizes (workspace.sizes),
       isBrowserOnLeft (theme::getAppearance().browserOnLeft)
 {
     commandManager.registerAllCommandsForTarget (this);
@@ -47,11 +49,15 @@ MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preference
     session.getRecorder().onClipRecorded = [this] (auto& clip) { commands.getSelection().selectOnly (clip); };
 
     session.getRecorder().onWarning = [] (const auto& message) { showError (message); };
+    session.onSaving = [this] { timeline.storeView(); };
 
     timeline.onShowPlugins = [this] { showBrowserTab (pluginsTab); };
     timeline.onAddPlugin = [this] { showBrowserTab (pluginBrowserTab); };
     timeline.onEditNotes = [this] { showBottomTab (pianoRollTab); };
     timeline.onImportError = [] (const auto& message) { showError (message); };
+    timeline.onSnapChange = [this] (bool shouldSnap) { setSnapping (shouldSnap); };
+    timeline.setSnapping (preferences.isSnapping());
+    timeline.onEditTempo = [this] { transportBar.editTempo(); };
     timeline.onRulerUnitChange = [this] (bool showBars)
     {
         auto appearance = themes.get();
@@ -80,10 +86,10 @@ MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preference
     for (auto* divider : { &leftDivider, &rightDivider, &bottomDivider })
         addAndMakeVisible (divider);
 
-    browser.setCurrentTabIndex (view.browserTab);
-    bottomPanel.setCurrentTabIndex (view.bottomTab);
+    browser.setCurrentTabIndex (juce::jlimit (0, browser.getNumTabs() - 1, workspace.browserTab));
+    bottomPanel.setCurrentTabIndex (juce::jlimit (0, bottomPanel.getNumTabs() - 1, workspace.bottomTab));
     bottomPanel.onChange = [this] { commandManager.commandStatusChanged(); };
-    setPanelsShown (view.panels, false);
+    setPanelsShown (workspace.panels, false);
 
     // Opaque and filled below, so nothing behind the window can ever show through.
     setOpaque (true);
@@ -95,6 +101,7 @@ MainComponent::~MainComponent()
     settingsWindow.deleteAndZero();
     session.getRecorder().onClipRecorded = nullptr;
     session.getRecorder().onWarning = nullptr;
+    session.onSaving = nullptr;
 }
 
 //==============================================================================
@@ -242,20 +249,20 @@ void MainComponent::storePanelSizes()
     store (rows, bottomPanelIndex, 2);
 }
 
-MainComponent::View MainComponent::getView() const
+Workspace MainComponent::getWorkspace() const
 {
-    View view;
-    view.panels = shown;
-    view.sizes = panelSizes;
+    Workspace workspace;
+    workspace.panels = shown;
+    workspace.sizes = panelSizes;
 
     // Hidden panels keep the size they had, and the shown ones may have been dragged since.
-    if (openness[actionsPanel] >= 1.0)      view.sizes[actionsPanel] = actions->getWidth();
-    if (openness[browserPanel] >= 1.0)      view.sizes[browserPanel] = browser.getWidth();
-    if (openness[bottomPanelIndex] >= 1.0)  view.sizes[bottomPanelIndex] = bottomPanel.getHeight();
+    if (openness[actionsPanel] >= 1.0)      workspace.sizes[actionsPanel] = actions->getWidth();
+    if (openness[browserPanel] >= 1.0)      workspace.sizes[browserPanel] = browser.getWidth();
+    if (openness[bottomPanelIndex] >= 1.0)  workspace.sizes[bottomPanelIndex] = bottomPanel.getHeight();
 
-    view.browserTab = browser.getCurrentTabIndex();
-    view.bottomTab = bottomPanel.getCurrentTabIndex();
-    return view;
+    workspace.browserTab = browser.getCurrentTabIndex();
+    workspace.bottomTab = bottomPanel.getCurrentTabIndex();
+    return workspace;
 }
 
 void MainComponent::showBrowserTab (BrowserTab tab)
@@ -287,7 +294,40 @@ void MainComponent::toggleBottomTab (BottomTab tab)
         showBottomTab (tab);
 }
 
+void MainComponent::setSnapping (bool shouldSnap)
+{
+    preferences.setSnapping (shouldSnap);
+    timeline.setSnapping (shouldSnap);
+    commandManager.commandStatusChanged();
+}
+
 void MainComponent::toggleRecording()
+{
+    // Better to find out now than after the best take of the day.
+    if (auto& recorder = session.getRecorder(); ! recorder.isRecording() && audioInputs::isAnyArmed (session.getEdit()))
+    {
+        if (const auto problem = microphoneAccess::findProblem(); problem.isNotEmpty())
+        {
+            const auto options = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon)
+                                     .withTitle ("The audio input is blocked").withMessage (problem)
+                                     .withButton ("Open Windows' settings").withButton ("Record anyway").withButton ("Cancel");
+
+            juce::AlertWindow::showAsync (options, [safeThis = SafePointer (this)] (int button)
+            {
+                if (button == 1)
+                    microphoneAccess::openSettings();
+                else if (button == 2 && safeThis != nullptr)
+                    safeThis->startOrStopRecording();
+            });
+
+            return;
+        }
+    }
+
+    startOrStopRecording();
+}
+
+void MainComponent::startOrStopRecording()
 {
     if (const auto result = session.toggleRecording(); result.failed())
         showError (result.getErrorMessage());
@@ -302,7 +342,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
                     importAudio, insertTone, undoEdit, redoEdit, cutClips, copyClips, pasteClips,
                     duplicateClips, splitClips, deleteClips, addTrack, addReturnTrack, removeTrack, togglePlay,
                     returnToStart, zoomIn, zoomOut, toggleActions, toggleBrowser, toggleMixer, togglePianoRoll, toggleKeyboard,
-                    insertMidiClip, toggleRecord, showAbout });
+                    insertMidiClip, toggleRecord, showAbout, toggleMetronome, toggleWriteAutomation, toggleSnap });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -367,6 +407,13 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case toggleRecord:      describe ("Record", "Transport", true);                         info.addDefaultKeypress ('r', 0); break;
         case toggleMixer:       describe ("Mixer", "View", true);                               info.setTicked (isBottomTabShown (mixerTab));
                                                                                                 info.addDefaultKeypress (KeyPress::F3Key, 0); break;
+        case toggleMetronome:   describe ("Metronome", "Transport", true);                      info.setTicked (commands.getEdit().clickTrackEnabled);
+                                                                                                info.addDefaultKeypress ('c', 0); break;
+        case toggleWriteAutomation:
+                                describe ("Write automation", "Transport", true);               info.setTicked (automation::isWriting (commands.getEdit()));
+                                                                                                info.addDefaultKeypress ('w', 0); break;
+        case toggleSnap:        describe ("Snap to grid", "Edit", true);                        info.setTicked (preferences.isSnapping());
+                                                                                                info.addDefaultKeypress ('g', 0); break;
         case showAbout:         describe ("About " JUCE_APPLICATION_NAME_STRING, "Help", true); break;
         default:                break;
     }
@@ -407,6 +454,16 @@ bool MainComponent::perform (const InvocationInfo& info)
         case togglePianoRoll:   toggleBottomTab (pianoRollTab); break;
         case toggleKeyboard:    toggleBottomTab (keyboardTab); break;
         case toggleRecord:      toggleRecording(); break;
+        case toggleWriteAutomation: transportMenus::toggleWriting (session.getEdit()); break;
+        case toggleSnap:        setSnapping (! preferences.isSnapping()); break;
+
+        case toggleMetronome:
+        {
+            auto& isOn = session.getEdit().clickTrackEnabled;
+            isOn = ! isOn;
+            break;
+        }
+
         case showAbout:         widgets::showDialog ("About " JUCE_APPLICATION_NAME_STRING, std::make_unique<AboutPanel>(), this, false); break;
 
         case insertMidiClip:
@@ -456,10 +513,23 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             addItems ({ 0, saveProject, saveProjectAs, 0, importAudio, insertTone, findMissingAudio, 0, editSettings, 0, quitApp });
             break;
 
-        case 1:     addItems ({ undoEdit, redoEdit, 0, cutClips, copyClips, pasteClips, duplicateClips, 0, splitClips, deleteClips }); break;
-        case 2:     addItems ({ addTrack, addReturnTrack, removeTrack, 0, insertMidiClip, toggleRecord }); break;
-        case 3:     addItems ({ zoomIn, zoomOut, 0, toggleActions, toggleBrowser, 0, toggleMixer, togglePianoRoll, toggleKeyboard }); break;
-        case 4:     addItems ({ showAbout }); break;
+        case 1:     addItems ({ undoEdit, redoEdit, 0, cutClips, copyClips, pasteClips, duplicateClips, 0, splitClips, deleteClips, 0, toggleSnap }); break;
+        case 2:     addItems ({ addTrack, addReturnTrack, removeTrack, 0, insertMidiClip }); break;
+
+        case 3:
+        {
+            juce::PopupMenu metronome, writing;
+            transportMenus::addMetronomeItems (metronome, session.getEdit());
+            transportMenus::addWriteItems (writing, session.getEdit());
+            addItems ({ togglePlay, returnToStart, toggleRecord, 0, toggleMetronome });
+            menu.addSubMenu ("Metronome and count-in", metronome);
+            addItems ({ 0, toggleWriteAutomation });
+            menu.addSubMenu ("How automation is written", writing);
+            break;
+        }
+
+        case 4:     addItems ({ zoomIn, zoomOut, 0, toggleActions, toggleBrowser, 0, toggleMixer, togglePianoRoll, toggleKeyboard }); break;
+        case 5:     addItems ({ showAbout }); break;
         default:    break;
     }
 

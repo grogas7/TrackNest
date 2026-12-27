@@ -2,7 +2,9 @@
 
 #include <tracktion_engine/tracktion_engine.h>
 
-/** A track's plugin list holds more than the plugins the user added. In order:
+/** A track here can also be the master, whose plugins come before its fader.
+
+    A track's plugin list holds more than the plugins the user added. In order:
 
     the bus input of a return track, the user's plugins (an instrument first), sends that
     come before the fader, volume and pan, sends that come after it, and the level meter.
@@ -12,10 +14,10 @@ namespace pluginChain
     /** Whether the user added it: a VST3, or the built-in synth. */
     bool isUserPlugin (const tracktion::Plugin&);
 
-    juce::Array<tracktion::Plugin*> getUserPlugins (tracktion::AudioTrack&);
+    juce::Array<tracktion::Plugin*> getUserPlugins (tracktion::Track&);
 
     /** The plugin that turns the track's MIDI into sound, if there is one. */
-    tracktion::Plugin* getInstrument (tracktion::AudioTrack&);
+    tracktion::Plugin* getInstrument (tracktion::Track&);
 
     /** The plugin's own parameters, without the dry and wet levels Tracktion adds. */
     juce::Array<tracktion::AutomatableParameter*> getParameters (tracktion::Plugin&);
@@ -28,5 +30,5 @@ namespace pluginChain
     void storeSettings (tracktion::Plugin&);
 
     /** Where in the list a new one goes: an instrument first, an effect last. */
-    int getInsertIndex (tracktion::AudioTrack&, bool isInstrument);
+    int getInsertIndex (tracktion::Track&, bool isInstrument);
 }

@@ -230,7 +230,7 @@ void PluginPanel::changeListenerCallback (juce::ChangeBroadcaster* source)
 
 void PluginPanel::trackChanged()
 {
-    track = commands.getCurrentTrack();
+    track = commands.getCurrentChannel();
     refreshChain();
 }
 
@@ -361,17 +361,18 @@ void PluginPanel::refreshScanStatus()
 void PluginPanel::showAddMenu()
 {
     const auto instruments = scanner.getInstruments(), effects = scanner.getEffects();
-    const auto hasInstrument = track != nullptr && pluginChain::getInstrument (*track) != nullptr;
+    const auto isMaster = track != nullptr && track->isMasterTrack();
+    const auto canHaveInstrument = track != nullptr && ! isMaster && pluginChain::getInstrument (*track) == nullptr;
     juce::PopupMenu menu;
 
     // A second instrument would be fed the first one's sound, and usually drop it.
-    menu.addSectionHeader (hasInstrument ? "Instruments (this track has one)" : "Instruments");
+    menu.addSectionHeader (canHaveInstrument ? "Instruments" : isMaster ? "Instruments (not on the master)" : "Instruments (this track has one)");
 
     constexpr int builtInSynth = 1, firstInstrument = 1000, firstEffect = 10000;
-    menu.addItem (builtInSynth, "4OSC synth  (built in)", ! hasInstrument);
+    menu.addItem (builtInSynth, "4OSC synth  (built in)", canHaveInstrument);
 
     for (int i = 0; i < instruments.size(); ++i)
-        menu.addItem (firstInstrument + i, instruments[i].name + "  (" + instruments[i].manufacturerName + ")", ! hasInstrument);
+        menu.addItem (firstInstrument + i, instruments[i].name + "  (" + instruments[i].manufacturerName + ")", canHaveInstrument);
 
     menu.addSectionHeader ("Effects");
 
@@ -397,7 +398,9 @@ void PluginPanel::showAddMenu()
         }
         else
         {
-            safeThis->session.addBuiltInSynth (*safeThis->track);
+            if (auto* audioTrack = dynamic_cast<te::AudioTrack*> (safeThis->track.get()))
+                safeThis->session.addBuiltInSynth (*audioTrack);
+
             safeThis->status.setText ("Added the 4OSC synth. Press MIDI on the track to play it.", juce::dontSendNotification);
         }
     });

@@ -19,10 +19,12 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void layOutStrips();
+    void selectMaster();
 
     EditCommands& commands;
 
@@ -32,6 +34,7 @@ private:
     juce::TextButton addTrackButton { "+ Track" }, addReturnButton { "+ Return" };
 
     juce::Label masterName;
+    juce::TextButton masterPlugins;
     FaderSection master;
 
     EditWatcher watcher;

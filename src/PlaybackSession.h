@@ -5,6 +5,7 @@
 #include "EditCommands.h"
 #include "MidiInputs.h"
 #include "PluginScanner.h"
+#include "PluginWindow.h"
 #include "Recorder.h"
 
 #include <tracktion_engine/tracktion_engine.h>
@@ -20,8 +21,10 @@
 class PlaybackSession final : private juce::ChangeListener
 {
 public:
-    /** Opens the audio device last chosen, or the system default, and starts a new project. */
-    explicit PlaybackSession (Preferences&);
+    /** Opens the audio device last chosen, or the system default, and starts a new project.
+        @param dataFolder  where Tracktion keeps its settings, among them that device
+    */
+    PlaybackSession (Preferences&, const juce::File& dataFolder);
     ~PlaybackSession() override;
 
     //==============================================================================
@@ -29,6 +32,9 @@ public:
 
     /** Called before the Edit goes, to let go of it, and when there is a new one. */
     std::function<void()> onEditClosing, onEditOpened;
+
+    /** Called before the project is saved, for what is only written to it then. */
+    std::function<void()> onSaving;
 
     /** These do not ask about unsaved changes. ProjectCommands does. */
     void newProject();
@@ -65,11 +71,14 @@ public:
     /** Starts recording on the armed tracks, or stops it and keeps playing. */
     juce::Result toggleRecording();
 
-    /** Loads a plugin and puts it at the end of the track's chain, or at the start if it
-        is an instrument. If it fails to load, the track is left alone. Blocks while the
+    /** Recordings that no project uses, as far as this app knows of them. */
+    juce::Array<juce::File> findUnusedRecordings (const juce::Array<juce::File>& otherProjects, const juce::File& projectFolder) const;
+
+    /** Loads a plugin and puts it at the end of the chain of a track or the master, or at the start
+        if it is an instrument. If it fails to load, the track is left alone. Blocks while the
         plugin starts up.
     */
-    juce::Result addPlugin (tracktion::AudioTrack&, const juce::PluginDescription&);
+    juce::Result addPlugin (tracktion::Track&, const juce::PluginDescription&);
 
     /** Tracktion's own synth, so that MIDI can be heard without any plugins installed. */
     void addBuiltInSynth (tracktion::AudioTrack&);
@@ -93,9 +102,11 @@ private:
     bool replaceEdit (const EditCreator&, const juce::File& newProjectFile);
     void openEdit (std::unique_ptr<tracktion::Edit>);
     void closeEdit();
+    juce::String describePlugins() const;
     void setProjectFile (const juce::File&);
     juce::Result open (const juce::File& toRead, bool isBackup);
-    void insertPlugin (tracktion::AudioTrack&, tracktion::Plugin::Ptr, bool isInstrument);
+    void insertPlugin (tracktion::Track&, tracktion::Plugin::Ptr, bool isInstrument);
+    PluginWindowProvider& getPluginWindows();
     void leaveWindowsSynthClosed();
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
@@ -103,12 +114,14 @@ private:
     tracktion::Engine engine;
     AudioDeviceSettings audioDevice { engine };
     PluginScanner pluginScanner;
+    const std::shared_ptr<Clipboard> clipboard = std::make_shared<Clipboard>();
     std::unique_ptr<tracktion::Edit> edit;
     std::unique_ptr<ChangeTracker> changes;
     std::unique_ptr<EditCommands> commands;
     std::unique_ptr<Recorder> recorder;
     std::unique_ptr<MidiDeviceWatcher> midiDeviceWatcher;
 
+    const juce::Time sessionStart = juce::Time::getCurrentTime();
     juce::File currentFile;
     bool isRecovered = false;
 

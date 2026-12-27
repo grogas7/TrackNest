@@ -1,12 +1,16 @@
 #include "PlaybackSession.h"
 
+#include "AppStorage.h"
 #include "AudioInputs.h"
+#include "Automation.h"
 #include "HostBehaviour.h"
 #include "Log.h"
 #include "PluginChain.h"
 #include "PluginWindow.h"
 #include "ProjectFile.h"
+#include "Routing.h"
 #include "TestTone.h"
+#include "UnusedRecordings.h"
 
 #include <algorithm>
 
@@ -14,8 +18,8 @@ namespace te = tracktion;
 
 // Constructing the Engine also opens the audio devices. Inputs are opened too,
 // ready to record from, and because without one there is no input latency to report.
-PlaybackSession::PlaybackSession (Preferences& preferences)
-    : engine (JUCE_APPLICATION_NAME_STRING,
+PlaybackSession::PlaybackSession (Preferences& preferences, const juce::File& dataFolder)
+    : engine (std::make_unique<AppStorage> (dataFolder),
               std::make_unique<PluginWindowProvider>(),
               std::make_unique<HostBehaviour>()),
       pluginScanner (engine, preferences)
@@ -54,11 +58,14 @@ void PlaybackSession::openEdit (std::unique_ptr<te::Edit> newEdit)
 {
     edit = std::move (newEdit);
 
+    // The playback graph depends on it.
+    routing::updateSolo (*edit);
+
     // Builds the playback graph now rather than on the first play. Plugins are then
     // prepared as they are added, instead of holding up the start of playback.
     edit->getTransport().ensureContextAllocated();
 
-    commands = std::make_unique<EditCommands> (*edit);
+    commands = std::make_unique<EditCommands> (*edit, clipboard);
     recorder = std::make_unique<Recorder> (*edit);
     midiDeviceWatcher = std::make_unique<MidiDeviceWatcher> (*edit);
 
@@ -66,13 +73,25 @@ void PlaybackSession::openEdit (std::unique_ptr<te::Edit> newEdit)
     // order later, which is, so have that done first.
     te::TrackList::sortTracksByType (edit->state, nullptr);
     edit->getUndoManager().clearUndoHistory();
-    changes = std::make_unique<ChangeTracker> (*edit);
+    changes = std::make_unique<ChangeTracker> (*edit, ChangeTracker::PluginUse
+    {
+        [this] { return getPluginWindows().isUserChangingPlugins(); },
+        [this] { return getPluginWindows().takeSilentChange(); }
+    });
     commands->onParameterChange = [this] { changes->touch(); };
+
+    getPluginWindows().onMoveBegin = [this] (auto& parameter) { edit->getUndoManager().beginNewTransaction ("Change " + parameter.getParameterName()); };
+    getPluginWindows().onMoveEnd = [this] (auto& parameter, float before) { commands->endParameterChange (parameter, before); };
+
+    // The first beat of a bar sounds different.
+    edit->clickTrackEmphasiseBars = true;
 }
 
 void PlaybackSession::closeEdit()
 {
     edit->getTransport().stop (false, true);
+    getPluginWindows().onMoveBegin = nullptr;
+    getPluginWindows().onMoveEnd = nullptr;
     midiDeviceWatcher.reset();
     recorder.reset();
     commands.reset();
@@ -137,8 +156,20 @@ juce::Result PlaybackSession::open (const juce::File& file, bool isBackup)
     isRecovered = isBackup;
     logMessage ((isBackup ? "Recovered " : "Opened ") + file.getFullPathName() + " in "
                 + juce::String (juce::Time::getMillisecondCounter() - startTime) + " ms, "
-                + juce::String (commands->getTracks().size()) + " tracks");
+                + juce::String (commands->getTracks().size()) + " tracks, " + describePlugins());
     return juce::Result::ok();
+}
+
+/** For the log, so that it shows what went into a project's file and what came out again. */
+juce::String PlaybackSession::describePlugins() const
+{
+    juce::StringArray names;
+
+    for (auto* plugin : te::getAllPlugins (*edit, true))
+        if (pluginChain::isUserPlugin (*plugin))
+            names.add (plugin->getName() + (plugin->isMissing() ? " (missing)" : ""));
+
+    return "plugins: " + (names.isEmpty() ? juce::String ("none") : names.joinIntoString (", "));
 }
 
 juce::Result PlaybackSession::saveProject (const juce::File& file)
@@ -147,24 +178,31 @@ juce::Result PlaybackSession::saveProject (const juce::File& file)
     const juce::ScopeGuard restoreCursor { [] { juce::MouseCursor::hideWaitCursor(); } };
     juce::MouseCursor::showWaitCursor();
 
+    if (onSaving != nullptr)
+        onSaving();
+
     if (const auto result = projectFile::write (*edit, file, currentFile); result.failed())
         return result;
 
     setProjectFile (file);
     changes->reset();
     isRecovered = false;
-    logMessage ("Saved " + file.getFullPathName() + " in " + juce::String (juce::Time::getMillisecondCounter() - startTime) + " ms");
+    logMessage ("Saved " + file.getFullPathName() + " in " + juce::String (juce::Time::getMillisecondCounter() - startTime) + " ms, "
+                + describePlugins());
     return juce::Result::ok();
 }
 
 juce::Result PlaybackSession::writeBackup (const juce::File& file)
 {
+    if (onSaving != nullptr)
+        onSaving();
+
     return projectFile::writeBackup (*edit, file, currentFile);
 }
 
 juce::String PlaybackSession::getProjectName() const
 {
-    return currentFile != juce::File() ? currentFile.getFileNameWithoutExtension() : juce::String ("Untitled");
+    return currentFile != juce::File() ? currentFile.getFileNameWithoutExtension() : juce::String ("New project");
 }
 
 bool PlaybackSession::isModified() const
@@ -204,8 +242,13 @@ void PlaybackSession::loadFoundPlugins()
 
 void PlaybackSession::setShortcuts (juce::KeyListener* shortcuts)
 {
-    if (auto* provider = dynamic_cast<PluginWindowProvider*> (&engine.getUIBehaviour()))
-        provider->shortcuts = shortcuts;
+    getPluginWindows().shortcuts = shortcuts;
+}
+
+PluginWindowProvider& PlaybackSession::getPluginWindows()
+{
+    // The one this class gave to the engine.
+    return dynamic_cast<PluginWindowProvider&> (engine.getUIBehaviour());
 }
 
 // Tracktion opens every MIDI output it finds. The synth built into Windows plays
@@ -274,7 +317,30 @@ juce::Result PlaybackSession::toggleRecording()
     return juce::Result::ok();
 }
 
-void PlaybackSession::insertPlugin (te::AudioTrack& track, te::Plugin::Ptr plugin, bool isInstrument)
+juce::Array<juce::File> PlaybackSession::findUnusedRecordings (const juce::Array<juce::File>& otherProjects, const juce::File& projectFolder) const
+{
+    unusedRecordings::Places places;
+    places.recordingFolders.add (HostBehaviour::getUnsavedRecordingsFolder (edit->engine));
+    places.projects = otherProjects;
+    places.projectFolders.add (projectFolder);
+
+    // With the backups of unsaved changes.
+    places.projectFolders.add (edit->engine.getPropertyStorage().getAppPrefsFolder());
+
+    if (currentFile != juce::File())
+    {
+        places.recordingFolders.add (projectFile::getRecordingsFolder (currentFile));
+        places.projects.addIfNotAlreadyThere (currentFile);
+
+        for (const auto& neighbour : currentFile.getParentDirectory().findChildFiles (juce::File::findFiles, false, "*" + juce::String (projectFile::kExtension)))
+            places.projects.addIfNotAlreadyThere (neighbour);
+    }
+
+    places.madeBefore = sessionStart;
+    return unusedRecordings::find (*edit, places);
+}
+
+void PlaybackSession::insertPlugin (te::Track& track, te::Plugin::Ptr plugin, bool isInstrument)
 {
     edit->getUndoManager().beginNewTransaction ("Add " + plugin->getName());
     track.pluginList.insertPlugin (plugin, pluginChain::getInsertIndex (track, isInstrument), nullptr);
@@ -287,7 +353,7 @@ void PlaybackSession::addBuiltInSynth (te::AudioTrack& track)
     logMessage ("Added the built-in synth to " + track.getName());
 }
 
-juce::Result PlaybackSession::addPlugin (te::AudioTrack& track, const juce::PluginDescription& description)
+juce::Result PlaybackSession::addPlugin (te::Track& track, const juce::PluginDescription& description)
 {
     const auto startTime = juce::Time::getMillisecondCounter();
     te::Plugin::Ptr plugin;
@@ -339,7 +405,7 @@ int PlaybackSession::getPluginLatencySamples() const
 
 void PlaybackSession::logPluginLatency() const
 {
-    for (auto* track : te::getAudioTracks (*edit))
+    for (auto* track : automation::getChannels (*edit))
         for (auto* plugin : track->pluginList.getPluginsOfType<te::ExternalPlugin>())
             if (auto* instance = plugin->getAudioPluginInstance())
                 logMessage ("Plugin latency: " + plugin->getName() + " on " + track->getName() + " reports "

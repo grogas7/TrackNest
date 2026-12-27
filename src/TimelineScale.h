@@ -11,6 +11,9 @@ struct TimelineScale
     double pixelsPerSecond = 100.0;
     double firstVisibleSecond = 0.0;
 
+    /** Whether things that are dragged stop at the lines of the grid. */
+    bool isSnapping = false;
+
     double timeToX (tracktion::TimePosition time) const
     {
         return (time.inSeconds() - firstVisibleSecond) * pixelsPerSecond;

@@ -140,7 +140,7 @@ void TimeRuler::mouseDown (const juce::MouseEvent& e)
         {
             case Edge::start:   loopAnchor = loop.getEnd(); break;
             case Edge::end:     loopAnchor = loop.getStart(); break;
-            case Edge::none:    loopAnchor = scale.xToTime (e.x); break;
+            case Edge::none:    loopAnchor = timeGrid::snap (scale, transport.edit.tempoSequence, scale.xToTime (e.x), e.mods); break;
         }
 
         return;
@@ -154,13 +154,13 @@ void TimeRuler::mouseDrag (const juce::MouseEvent& e)
     if (isShowingMenu)
         return;
 
-    const auto time = scale.xToTime (e.x);
-
     if (! isSettingLoop)
     {
-        transport.setPosition (time);
+        transport.setPosition (scale.xToTime (e.x));
         return;
     }
+
+    const auto time = timeGrid::snap (scale, transport.edit.tempoSequence, scale.xToTime (e.x), e.mods);
 
     // Tracktion refuses to play a loop of next to nothing.
     if (std::abs ((time - loopAnchor).inSeconds()) >= kMinLoopSeconds)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Theme.h"
+#include "Workspace.h"
 
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_events/juce_events.h>
@@ -25,6 +26,16 @@ public:
     void removeRecentProject (const juce::File&);
     void clearRecentProjects();
 
+    /** Whether the app starts with the project that was open last, or with a new one. */
+    bool getStartsWithLastProject();
+    void setStartsWithLastProject (bool);
+
+    /** Set for as long as opening one takes. If it is still there when the app starts, the app
+        ended in the middle, and would again.
+    */
+    juce::File getProjectBeingOpened();
+    void setProjectBeingOpened (const juce::File&);
+
     //==============================================================================
     /** Where to look for VST3 plugins, or null for the usual places. */
     std::unique_ptr<juce::FileSearchPath> getPluginFolders();
@@ -40,6 +51,10 @@ public:
     int getAutosaveMinutes();
     void setAutosaveMinutes (int);
 
+    /** Whether dragging in the timeline stops at the lines of the grid. */
+    bool isSnapping();
+    void setSnapping (bool);
+
     /** 1.0 is the normal size. */
     double getInterfaceScale();
     void setInterfaceScale (double);
@@ -48,6 +63,9 @@ public:
     /** Use ThemeManager to change this, so that it takes effect. */
     Appearance getAppearance();
     void setAppearance (const Appearance&);
+
+    Workspace getWorkspace();
+    void setWorkspace (const Workspace&);
 
     /** Plugins marked with a star in the browser, by their identifiers. */
     juce::StringArray getFavouritePlugins();

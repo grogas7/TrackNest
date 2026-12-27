@@ -15,7 +15,7 @@ class AutomationLane final : public juce::Component,
                              private tracktion::AutomatableParameter::Listener
 {
 public:
-    AutomationLane (EditCommands&, tracktion::AudioTrack&, tracktion::AutomatableParameter&, const TimelineScale&);
+    AutomationLane (EditCommands&, tracktion::Track&, tracktion::AutomatableParameter&, const TimelineScale&);
     ~AutomationLane() override;
 
     tracktion::AutomatableParameter& getParameter() const   { return *parameter; }
@@ -54,13 +54,14 @@ private:
     juce::Point<float> toScreen (Point) const;
     float valueToY (float) const;
     float yToValue (float) const;
+    tracktion::TimePosition snapTime (float x, juce::ModifierKeys) const;
     int findPointAt (juce::Point<float>) const;
 
     void currentValueChanged (tracktion::AutomatableParameter&) override;
     void curveHasChanged (tracktion::AutomatableParameter&) override       { repaint(); }
 
     EditCommands& commands;
-    tracktion::AudioTrack::Ptr track;
+    tracktion::Track::Ptr track;
     tracktion::Plugin::Ptr plugin;      // A parameter does not keep its plugin alive.
     tracktion::AutomatableParameter::Ptr parameter;
     const TimelineScale& scale;
@@ -77,7 +78,7 @@ class AutomationLaneHeader final : public juce::Component,
                                    private tracktion::AutomatableParameter::Listener
 {
 public:
-    AutomationLaneHeader (EditCommands&, tracktion::AudioTrack&, tracktion::AutomatableParameter&);
+    AutomationLaneHeader (EditCommands&, tracktion::Track&, tracktion::AutomatableParameter&);
     ~AutomationLaneHeader() override;
 
     tracktion::AutomatableParameter& getParameter() const   { return *parameter; }
@@ -91,7 +92,7 @@ private:
     void curveHasChanged (tracktion::AutomatableParameter&) override        { refresh(); }
 
     EditCommands& commands;
-    tracktion::AudioTrack::Ptr track;
+    tracktion::Track::Ptr track;
     tracktion::Plugin::Ptr plugin;
     tracktion::AutomatableParameter::Ptr parameter;
 

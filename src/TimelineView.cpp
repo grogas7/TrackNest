@@ -1,5 +1,6 @@
 #include "TimelineView.h"
 
+#include "StoredView.h"
 #include "TimeGrid.h"
 #include "TrackRows.h"
 #include "Widgets.h"
@@ -110,6 +111,14 @@ TimelineView::TimelineView (EditCommands& c)
             onRulerUnitChange (showBars);
     };
 
+    snapButton.setTooltip ("Snap to grid (G): clips, automation points and the loop stop at the lines you see. Hold Alt for once not to.");
+    snapButton.onClick = [this]
+    {
+        if (onSnapChange != nullptr)
+            onSnapChange (! scale.isSnapping);
+    };
+    addAndMakeVisible (snapButton);
+
     addTrackButton.setIconToken (Token::accent);
     addTrackButton.onClick = [this] { commands.addTrack(); };
     addAndMakeVisible (addTrackButton);
@@ -123,6 +132,16 @@ TimelineView::TimelineView (EditCommands& c)
 
     addAndMakeVisible (ruler);
     addAndMakeVisible (globalRows);
+    globalRows.onShowPlugins = [this]
+    {
+        if (onShowPlugins != nullptr)
+            onShowPlugins();
+    };
+    globalRows.onEditTempo = [this]
+    {
+        if (onEditTempo != nullptr)
+            onEditTempo();
+    };
 
     trackArea.onWheel = [this] (const auto& e, const auto& wheel) { return handleWheel (e, wheel); };
     trackArea.onImportError = [this] (const auto& message)
@@ -149,6 +168,13 @@ TimelineView::TimelineView (EditCommands& c)
     playhead = std::make_unique<Playhead> (commands.getEdit(), scale,
                                            [this] (te::TimePosition time) { scrollTo (time.inSeconds()); });
     addAndMakeVisible (*playhead);
+
+    if (const auto stored = StoredView::load (commands.getEdit()))
+    {
+        scale.pixelsPerSecond = stored->pixelsPerSecond;
+        scale.firstVisibleSecond = stored->firstVisibleSecond;
+        topToRestore = stored->top;
+    }
 
     commands.addChangeListener (this);
     commands.getEdit().engine.getDeviceManager().addChangeListener (this);
@@ -189,6 +215,8 @@ void TimelineView::resized()
     corner.removeFromRight (4);
     addTrackButton.setBounds (corner.removeFromRight (28));
     unitButton.setBounds (corner.removeFromLeft (52));
+    corner.removeFromLeft (4);
+    snapButton.setBounds (corner.removeFromLeft (28));
 
     // The vertical scroll bar is beside the strips, but only when it is needed, so the ruler
     // ends where the lanes do with or without it.
@@ -205,6 +233,10 @@ void TimelineView::resized()
     globalRows.setBounds (rows.withWidth (content.getWidth()));
     scrollBar.setBounds (bottom.withTrimmedLeft (metrics::trackHeaderWidth).withWidth (lanesWidth));
     playhead->setBounds (juce::Rectangle<int> (metrics::trackHeaderWidth, 0, lanesWidth, area.getBottom()));
+
+    // Not possible before there is a size.
+    if (topToRestore > 0 && viewport.getHeight() > 0)
+        viewport.setViewPosition (0, std::exchange (topToRestore, 0));
 
     updateScrollBar();
 }
@@ -236,8 +268,8 @@ void TimelineView::layOutTracks()
 
     int laneIndex = 0;
 
-    for (int i = 0; i < headers.size(); ++i)
-        for (int y = rows.getTop (i) + metrics::trackHeight; y < rows.getTop (i + 1) && laneIndex < laneHeaders.size();
+    for (int i = -1; i < headers.size(); ++i)
+        for (int y = i < 0 ? 0 : rows.getTop (i) + metrics::trackHeight; y < rows.getTop (i + 1) && laneIndex < laneHeaders.size();
              y += metrics::automationLaneHeight)
             laneHeaders[laneIndex++]->setBounds (0, y, metrics::trackHeaderWidth, metrics::automationLaneHeight);
 }
@@ -277,9 +309,9 @@ void TimelineView::refresh()
         }
     }
 
-    juce::Array<std::pair<te::AudioTrack*, te::AutomatableParameter*>> lanes;
+    juce::Array<std::pair<te::Track*, te::AutomatableParameter*>> lanes;
 
-    for (auto* track : tracks)
+    for (auto* track : automation::getChannels (commands.getEdit()))
         for (auto* parameter : automation::getShownLanes (*track))
             lanes.add ({ track, parameter });
 
@@ -308,8 +340,10 @@ void TimelineView::refresh()
     for (auto* header : laneHeaders)
         header->refresh();
 
+    // The tempo decides where the bars are.
     trackArea.refresh();
-    globalRows.repaint();
+    globalRows.refresh();
+    ruler.repaint();
     updateScrollBar();
 }
 
@@ -329,9 +363,22 @@ void TimelineView::changeListenerCallback (juce::ChangeBroadcaster* source)
         strip->repaint();
 
     trackArea.repaint();
+    globalRows.refresh();
 }
 
 //==============================================================================
+void TimelineView::setSnapping (bool shouldSnap)
+{
+    scale.isSnapping = shouldSnap;
+    snapButton.setToggleState (shouldSnap, juce::dontSendNotification);
+}
+
+void TimelineView::storeView()
+{
+    StoredView { scale.pixelsPerSecond, scale.firstVisibleSecond,
+                 topToRestore > 0 ? topToRestore : viewport.getViewPositionY() }.store (commands.getEdit());
+}
+
 double TimelineView::getVisibleSeconds() const
 {
     return juce::jmax (1, ruler.getWidth()) / scale.pixelsPerSecond;

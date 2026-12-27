@@ -8,7 +8,7 @@ bool pluginChain::isUserPlugin (const te::Plugin& plugin)
         || dynamic_cast<const te::FourOscPlugin*> (&plugin) != nullptr;
 }
 
-juce::Array<te::Plugin*> pluginChain::getUserPlugins (te::AudioTrack& track)
+juce::Array<te::Plugin*> pluginChain::getUserPlugins (te::Track& track)
 {
     juce::Array<te::Plugin*> plugins;
 
@@ -19,7 +19,7 @@ juce::Array<te::Plugin*> pluginChain::getUserPlugins (te::AudioTrack& track)
     return plugins;
 }
 
-te::Plugin* pluginChain::getInstrument (te::AudioTrack& track)
+te::Plugin* pluginChain::getInstrument (te::Track& track)
 {
     for (auto* plugin : getUserPlugins (track))
         if (plugin->isSynth())
@@ -54,6 +54,10 @@ void pluginChain::storeSettings (te::Plugin& plugin)
 
         if (! data.isEmpty())
             plugin.state.setProperty (te::IDs::state, data.toBase64Encoding(), nullptr);
+
+        // Tracktion chooses this one before it restores the rest, or the first if there is none.
+        if (instance->getNumPrograms() > 1)
+            plugin.state.setProperty (te::IDs::programNum, instance->getCurrentProgram(), nullptr);
     }
 
     // Tracktion restores these after the plugin's own state. Some plugins leave parameters out
@@ -78,7 +82,7 @@ void pluginChain::storeSettings (te::Plugin& plugin)
         plugin.state.removeProperty (te::IDs::parameters, nullptr);
 }
 
-int pluginChain::getInsertIndex (te::AudioTrack& track, bool isInstrument)
+int pluginChain::getInsertIndex (te::Track& track, bool isInstrument)
 {
     int index = 0;
 

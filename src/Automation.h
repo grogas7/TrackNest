@@ -15,6 +15,9 @@ namespace automation
     bool isEnabled (const Parameter&);
     bool hasPoints (const Parameter&);
 
+    /** Whether anything on the track is automated. */
+    bool hasPoints (tracktion::Track&);
+
     //==============================================================================
     // Each of these is one undo step.
     void addPoint (EditCommands&, Parameter&, tracktion::TimePosition, float value);
@@ -28,14 +31,37 @@ namespace automation
     void followCurves (tracktion::Edit&);
 
     //==============================================================================
+    /** How moving a control while playing is recorded.
+
+        Touch writes for as long as the control is held, then goes back to the curve that was
+        there. Latch carries on with the last value until playback stops.
+    */
+    enum class WriteMode { off, touch, latch };
+
+    /** For the whole project, the master and tracks added later included. Not saved with it. */
+    void setWriteMode (tracktion::Edit&, WriteMode);
+    WriteMode getWriteMode (tracktion::Edit&);
+
+    /** Quick enough for faders to ask each time they move. */
+    inline bool isWriting (tracktion::Edit& edit)       { return edit.getAutomationRecordManager().isWritingAutomation(); }
+
+    //==============================================================================
+    // Here too, a track can be the master.
+
+    /** All that can have lanes: the master first, then the tracks. */
+    juce::Array<tracktion::Track*> getChannels (tracktion::Edit&);
+
+    /** The track a parameter belongs to. Tracktion says none for the master's fader. */
+    tracktion::Track* getTrack (Parameter&);
+
     /** Volume, pan and send levels. */
-    juce::Array<Parameter*> getMixerParameters (tracktion::AudioTrack&);
+    juce::Array<Parameter*> getMixerParameters (tracktion::Track&);
     juce::String getName (Parameter&);
 
     /** The lanes are stored with the track but not in the undo history, as opening one
         changes nothing that can be heard.
     */
-    juce::Array<Parameter*> getShownLanes (tracktion::AudioTrack&);
-    bool isLaneShown (tracktion::AudioTrack&, Parameter&);
-    void setLaneShown (tracktion::AudioTrack&, Parameter&, bool);
+    juce::Array<Parameter*> getShownLanes (tracktion::Track&);
+    bool isLaneShown (tracktion::Track&, Parameter&);
+    void setLaneShown (tracktion::Track&, Parameter&, bool);
 }

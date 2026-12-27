@@ -34,8 +34,63 @@ juce::String formatBars (te::TempoSequence& sequence, te::TimePosition position)
          + "." + juce::String (fraction).paddedLeft ('0', 3);
 }
 
+/** Not kept with the project, as writing is always off at first. */
+automation::WriteMode lastWriteMode = automation::WriteMode::touch;
+
 } // namespace
 
+//==============================================================================
+void transportMenus::addMetronomeItems (juce::PopupMenu& menu, te::Edit& edit)
+{
+    using CountIn = te::Edit::CountIn;
+    const auto countIn = edit.getCountInMode();
+    const auto addCountIn = [&] (const char* name, CountIn mode)
+    {
+        menu.addItem (name, true, countIn == mode, [&edit, mode] { edit.setCountInMode (mode); });
+    };
+
+    menu.addSectionHeader ("Count-in before recording");
+    addCountIn ("None", CountIn::none);
+    addCountIn ("1 bar", CountIn::oneBar);
+    addCountIn ("2 bars", CountIn::twoBar);
+
+    menu.addSectionHeader ("Metronome");
+    menu.addItem ("Only while recording", true, edit.clickTrackRecordingOnly, [&edit] { edit.clickTrackRecordingOnly = ! edit.clickTrackRecordingOnly; });
+    juce::PopupMenu volumes;
+
+    for (const auto percent : { 100, 80, 60, 40, 20 })
+        volumes.addItem (juce::String (percent) + " %", true, juce::roundToInt (edit.getClickTrackVolume() * 100.0f) == percent,
+                         [&edit, percent] { edit.setClickTrackVolume ((float) percent / 100.0f); });
+
+    menu.addSubMenu ("Volume", volumes);
+}
+
+void transportMenus::addWriteItems (juce::PopupMenu& menu, te::Edit& edit)
+{
+    using automation::WriteMode;
+    const auto current = automation::getWriteMode (edit);
+    const auto add = [&] (const char* name, WriteMode mode)
+    {
+        menu.addItem (name, true, current == mode, [&edit, mode]
+        {
+            if (mode != WriteMode::off)
+                lastWriteMode = mode;
+
+            automation::setWriteMode (edit, mode);
+        });
+    };
+
+    add ("Off", WriteMode::off);
+    add ("Touch: writes while you hold a control", WriteMode::touch);
+    add ("Latch: goes on until playback stops", WriteMode::latch);
+}
+
+void transportMenus::toggleWriting (te::Edit& edit)
+{
+    automation::setWriteMode (edit, automation::isWriting (edit) ? automation::WriteMode::off : lastWriteMode);
+}
+
+//==============================================================================
 TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlayback, std::function<void()> toggleRecording)
     : commands (c),
       edit (c.getEdit()),
@@ -58,6 +113,23 @@ TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlaybac
         transport.looping = ! transport.looping;
     };
 
+    // A right click opens the menu instead, and has done so by now.
+    metronomeButton.onClick = [this]
+    {
+        if (! std::exchange (isRightClick, false))
+            edit.clickTrackEnabled = ! edit.clickTrackEnabled;
+    };
+
+    writeButton.setOnToken (Token::record);
+    writeButton.onClick = [this]
+    {
+        if (! std::exchange (isRightClick, false))
+            transportMenus::toggleWriting (edit);
+    };
+
+    metronomeButton.addMouseListener (this, false);
+    writeButton.addMouseListener (this, false);
+
     undoButton.onClick = [this] { commands.undo(); };
     redoButton.onClick = [this] { commands.redo(); };
 
@@ -68,14 +140,33 @@ TransportBar::TransportBar (EditCommands& c, std::function<void()> togglePlaybac
     recordButton.setTooltip ("Record on the armed tracks (R)");
     stopButton.setTooltip ("Stop. Press again to return to the start.");
     loopButton.setTooltip ("Repeat the loop region, which you set along the top of the ruler");
+    metronomeButton.setTooltip ("Metronome (C). Right-click for a count-in and its volume.");
+    writeButton.setTooltip ("Write automation (W): faders, knobs and plugins that you move while playing are recorded. "
+                            "Right-click for touch or latch.");
 
-    for (auto* button : { &undoButton, &redoButton, &startButton, &stopButton, &playButton, &recordButton, &loopButton })
+    for (auto* button : { &undoButton, &redoButton, &startButton, &stopButton, &playButton, &recordButton, &loopButton, &metronomeButton, &writeButton })
         addAndMakeVisible (button);
 
     addReadout (position, "TIME", "Position", 21.0f);
     addReadout (bars, "BARS", "Position in bars", 21.0f);
     addReadout (tempo, "BPM", "Tempo", 15.0f);
     addReadout (signature, "SIG", "Time signature", 15.0f);
+
+    tempo.value.setEditable (true);
+    tempo.value.setTooltip ("Click to change the tempo");
+    tempo.value.setMouseCursor (juce::MouseCursor::IBeamCursor);
+    tempo.value.onTextChange = [this]
+    {
+        // Some keyboards have a comma for this.
+        if (const auto bpm = tempo.value.getText().replaceCharacter (',', '.').getDoubleValue(); bpm > 0)
+            commands.setTempo (bpm);
+
+        timerCallback();
+    };
+
+    signature.value.setTooltip ("Click to change the time signature");
+    signature.value.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    signature.value.addMouseListener (this, false);
 
     masterMeter.setTitle ("Master level");
     addAndMakeVisible (masterMeter);
@@ -104,6 +195,12 @@ void TransportBar::paint (juce::Graphics& g)
     g.setColour (palette::border());
     g.drawRoundedRectangle (display.toFloat().reduced (0.5f), metrics::cardCornerSize, 1.0f);
 
+    // These two can be changed.
+    g.setColour (palette::raised().withAlpha (0.7f));
+
+    for (const auto* readout : { &tempo, &signature })
+        g.fillRoundedRectangle (readout->value.getBounds().toFloat().reduced (0.0f, 1.0f), metrics::cornerSize);
+
     g.setColour (palette::mutedText());
     g.setFont (juce::FontOptions (11.0f));
 
@@ -124,7 +221,7 @@ void TransportBar::resized()
     constexpr int gap = 5;
 
     // In the middle of the window, but never under the display.
-    constexpr int controlsWidth = 38 + 38 + 76 + 76 + 38 + 4 * gap;
+    constexpr int controlsWidth = 5 * 38 + 2 * 76 + 6 * gap;
     display = area.removeFromRight (376);
 
     auto left = area.removeFromLeft (72);
@@ -135,7 +232,8 @@ void TransportBar::resized()
     auto controls = juce::Rectangle<int> (x, area.getY(), controlsWidth, area.getHeight()).withSizeKeepingCentre (controlsWidth, 34);
 
     for (const auto& [button, width] : { std::pair (&startButton, 38), std::pair (&stopButton, 38), std::pair (&playButton, 76),
-                                         std::pair (&recordButton, 76), std::pair (&loopButton, 38) })
+                                         std::pair (&recordButton, 76), std::pair (&loopButton, 38), std::pair (&metronomeButton, 38),
+                                         std::pair (&writeButton, 38) })
     {
         button->setBounds (controls.removeFromLeft (width));
         controls.removeFromLeft (gap);
@@ -172,13 +270,53 @@ void TransportBar::timerCallback()
     playButton.setToggleState (transport.isPlaying(), juce::dontSendNotification);
     recordButton.setToggleState (transport.isRecording(), juce::dontSendNotification);
     loopButton.setToggleState (transport.looping, juce::dontSendNotification);
+    metronomeButton.setToggleState (edit.clickTrackEnabled, juce::dontSendNotification);
+    writeButton.setToggleState (automation::isWriting (edit), juce::dontSendNotification);
     undoButton.setEnabled (commands.canUndo());
     redoButton.setEnabled (commands.canRedo());
 
     position.value.setText (formatPosition (now), juce::dontSendNotification);
     bars.value.setText (formatBars (edit.tempoSequence, now), juce::dontSendNotification);
-    tempo.value.setText (juce::String (edit.tempoSequence.getBpmAt (now), 2), juce::dontSendNotification);
+
+    if (! tempo.value.isBeingEdited())
+        tempo.value.setText (juce::String (edit.tempoSequence.getBpmAt (now), 2), juce::dontSendNotification);
+
     signature.value.setText (edit.tempoSequence.getTimeSigAt (now).getStringTimeSig(), juce::dontSendNotification);
+}
+
+void TransportBar::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == &signature.value)
+        showSignatureMenu();
+
+    isRightClick = e.mods.isPopupMenu() && (e.eventComponent == &metronomeButton || e.eventComponent == &writeButton);
+
+    if (! isRightClick)
+        return;
+
+    juce::PopupMenu menu;
+
+    if (e.eventComponent == &metronomeButton)
+        transportMenus::addMetronomeItems (menu, edit);
+    else
+        transportMenus::addWriteItems (menu, edit);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (e.eventComponent));
+}
+
+void TransportBar::showSignatureMenu()
+{
+    const auto current = edit.tempoSequence.getTimeSigAt (edit.getTransport().getPosition()).getStringTimeSig();
+    juce::PopupMenu menu;
+
+    for (int beats = 2; beats <= 7; ++beats)
+        menu.addItem (beats, juce::String (beats) + "/4", true, current == juce::String (beats) + "/4");
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (signature.value), [safeThis = SafePointer (this)] (int beats)
+    {
+        if (safeThis != nullptr && beats > 0)
+            safeThis->commands.setBeatsPerBar (beats);
+    });
 }
 
 void TransportBar::stopOrRewind()

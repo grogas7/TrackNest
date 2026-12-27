@@ -75,7 +75,7 @@ void TrackArea::refreshAutomationLanes()
     juce::OwnedArray<AutomationLane> previous;
     previous.swapWith (automationLanes);
 
-    for (auto* track : commands.getTracks())
+    for (auto* track : automation::getChannels (commands.getEdit()))
     {
         for (auto* parameter : automation::getShownLanes (*track))
         {
@@ -138,9 +138,10 @@ void TrackArea::layOutClips()
 
     int laneIndex = 0;
 
-    for (int i = 0; i < tracks.size(); ++i)
+    // The master's, above the first track, and then each track's below it.
+    for (int i = -1; i < tracks.size(); ++i)
     {
-        auto y = rows.getTop (i) + metrics::trackHeight;
+        auto y = i < 0 ? 0 : rows.getTop (i) + metrics::trackHeight;
 
         // The lanes are in the same order. One that is new or gone is dealt with in refresh().
         for (; laneIndex < automationLanes.size() && y < rows.getTop (i + 1); ++laneIndex)
@@ -183,12 +184,11 @@ void TrackArea::paint (juce::Graphics& g)
 
     const auto tracks = commands.getTracks();
     const TrackRows rows (tracks);
-    auto* current = commands.getCurrentTrack();
 
     for (int i = 0; i < tracks.size(); ++i)
     {
         const juce::Rectangle<int> lane (0, rows.getTop (i), getWidth(), metrics::trackHeight - 2);
-        g.setColour (tracks[i] == current ? palette::lane().interpolatedWith (palette::raised(), 0.55f) : palette::lane());
+        g.setColour (commands.isCurrent (*tracks[i]) ? palette::lane().interpolatedWith (palette::raised(), 0.55f) : palette::lane());
         g.fillRect (lane);
     }
 
@@ -220,6 +220,14 @@ void TrackArea::paint (juce::Graphics& g)
 // What is being recorded only becomes a clip at the end, so mark where it will be.
 void TrackArea::paintOverChildren (juce::Graphics& g)
 {
+    if (box.has_value())
+    {
+        g.setColour (palette::accent().withAlpha (0.18f));
+        g.fillRect (*box);
+        g.setColour (palette::accent());
+        g.drawRect (*box);
+    }
+
     if (! isShowingRecording)
         return;
 
@@ -232,7 +240,8 @@ void TrackArea::paintOverChildren (juce::Graphics& g)
     {
         const auto start = trackInputs::getRecordingStart (*tracks[i]);
 
-        if (! start.has_value())
+        // Not before the count-in is over.
+        if (! start.has_value() || (now < *start && ! transport.looping))
             continue;
 
         // In a loop, each pass is added to the same place.
@@ -300,14 +309,20 @@ void TrackArea::mouseDown (const juce::MouseEvent& e)
     grabbed = findClipComponent (e.eventComponent);
     drag = {};
     selectOnlyOnMouseUp = false;
+    canStartBox = grabbed == nullptr && e.mods.isLeftButtonDown();
 
     if (auto* track = commands.getTracks()[getTrackIndexAt (event.y)])
         commands.setCurrentTrack (*track);
 
     if (grabbed == nullptr)
     {
-        if (! e.mods.isShiftDown())
+        if (! e.mods.isShiftDown() && ! e.mods.isCommandDown())
             selection.deselectAll();
+
+        selectedBeforeBox.clear();
+
+        for (auto* clip : commands.getSelectedClips())
+            selectedBeforeBox.add (clip->itemID);
 
         return;
     }
@@ -358,10 +373,40 @@ void TrackArea::beginDrag (ClipComponent& component, DragType type)
     drag.trackDeltas = { -topTrack, tracks.size() - 1 - bottomTrack };
 }
 
+te::TimePosition TrackArea::snap (te::TimePosition time, juce::ModifierKeys modifiers) const
+{
+    return timeGrid::snap (scale, commands.getEdit().tempoSequence, time, modifiers);
+}
+
+void TrackArea::selectInBox (juce::Rectangle<int> area)
+{
+    auto& selection = commands.getSelection();
+
+    for (auto* component : clips)
+    {
+        auto& clip = component->getClip();
+
+        if (selectedBeforeBox.contains (clip.itemID) || (component->isVisible() && component->getBounds().intersects (area)))
+            selection.addToSelection (clip);
+        else
+            selection.deselect (&clip);
+    }
+}
+
 void TrackArea::mouseDrag (const juce::MouseEvent& e)
 {
     if (grabbed == nullptr)
+    {
+        if (canStartBox && (box.has_value() || e.getDistanceFromDragStart() >= kDragThreshold))
+        {
+            const auto event = e.getEventRelativeTo (this);
+            box = juce::Rectangle<int> (event.getMouseDownPosition(), event.getPosition());
+            selectInBox (*box);
+            repaint();
+        }
+
         return;
+    }
 
     if (drag.type == DragType::none)
     {
@@ -387,18 +432,18 @@ void TrackArea::mouseDrag (const juce::MouseEvent& e)
         case DragType::move:
         {
             const auto from = commands.getTracks().indexOf (dynamic_cast<te::AudioTrack*> (clip.getTrack()));
-            drag.timeDelta = std::max (delta, drag.earliestDelta);
+            drag.timeDelta = std::max (snap (position.getStart() + delta, e.mods) - position.getStart(), drag.earliestDelta);
             drag.trackDelta = juce::jlimit (drag.trackDeltas.getStart(), drag.trackDeltas.getEnd(),
                                             getTrackIndexAt (event.y) - from);
             break;
         }
 
         case DragType::trimStart:
-            drag.timeDelta = std::clamp (delta, limits.getStart() - position.getStart(), position.getLength() - shortest);
+            drag.timeDelta = std::clamp (snap (position.getStart() + delta, e.mods) - position.getStart(), limits.getStart() - position.getStart(), position.getLength() - shortest);
             break;
 
         case DragType::trimEnd:
-            drag.timeDelta = std::clamp (delta, shortest - position.getLength(), limits.getEnd() - position.getEnd());
+            drag.timeDelta = std::clamp (snap (position.getEnd() + delta, e.mods) - position.getEnd(), shortest - position.getLength(), limits.getEnd() - position.getEnd());
             break;
 
         case DragType::none:
@@ -410,6 +455,11 @@ void TrackArea::mouseDrag (const juce::MouseEvent& e)
 
 void TrackArea::mouseUp (const juce::MouseEvent&)
 {
+    canStartBox = false;
+
+    if (std::exchange (box, std::nullopt).has_value())
+        repaint();
+
     if (grabbed == nullptr)
         return;
 
@@ -481,7 +531,12 @@ void TrackArea::setDropPosition (int trackIndex, int x)
     }
 }
 
-void TrackArea::fileDragMove (const juce::StringArray&, int x, int y)       { setDropPosition (getTrackIndexAt (y), x); }
+void TrackArea::fileDragMove (const juce::StringArray&, int x, int y)
+{
+    const auto time = snap (scale.xToTime (x), juce::ModifierKeys::getCurrentModifiersRealtime());
+    setDropPosition (getTrackIndexAt (y), juce::roundToInt (scale.timeToX (time)));
+}
+
 void TrackArea::fileDragExit (const juce::StringArray&)                     { setDropPosition (-1, 0); }
 
 void TrackArea::filesDropped (const juce::StringArray& paths, int x, int y)
@@ -493,7 +548,8 @@ void TrackArea::filesDropped (const juce::StringArray& paths, int x, int y)
         files.add (juce::File (path));
 
     // Below the last track there is none to use, which makes a new one.
-    const auto result = commands.importFiles (files, commands.getTracks()[getTrackIndexAt (y)], scale.xToTime (x));
+    const auto time = snap (scale.xToTime (x), juce::ModifierKeys::getCurrentModifiersRealtime());
+    const auto result = commands.importFiles (files, commands.getTracks()[getTrackIndexAt (y)], time);
 
     if (result.failed() && onImportError != nullptr)
         onImportError (result.getErrorMessage());

@@ -29,14 +29,18 @@ public:
           session (s),
           projects (p),
           preferences (prefs),
-          themes (t)
+          themes (t),
+          workspace (prefs.getWorkspace())
     {
         applyInterfaceScale();
         setUsingNativeTitleBar (true);
         createContent (true);
         setResizable (true, false);
         setResizeLimits (960, 600, 32768, 32768);
-        centreWithSize (getWidth(), getHeight());
+
+        if (! restoreWindowStateFromString (workspace.window))
+            centreWithSize (getWidth(), getHeight());
+
         setWantsKeyboardFocus (true);
 
         if (auto* peer = getPeer())
@@ -62,7 +66,9 @@ public:
         projects.removeChangeListener (this);
         session.onEditClosing = nullptr;
         session.onEditOpened = nullptr;
+        workspace.window = getWindowStateAsString();
         deleteContent();
+        preferences.setWorkspace (workspace);
     }
 
     void closeButtonPressed() override
@@ -73,7 +79,7 @@ public:
 private:
     void createContent (bool shouldSetWindowSize)
     {
-        auto content = std::make_unique<MainComponent> (session, projects, preferences, themes, view);
+        auto content = std::make_unique<MainComponent> (session, projects, preferences, themes, workspace);
 
         // On the window rather than the content, so they work wherever the focus is.
         addKeyListener (content->getShortcuts());
@@ -90,7 +96,9 @@ private:
     {
         if (auto* content = dynamic_cast<MainComponent*> (getContentComponent()))
         {
-            view = content->getView();
+            const auto window = workspace.window;
+            workspace = content->getWorkspace();
+            workspace.window = window;
             session.setShortcuts (nullptr);
             removeKeyListener (content->getShortcuts());
             clearContentComponent();
@@ -129,7 +137,7 @@ private:
     ProjectCommands& projects;
     Preferences& preferences;
     ThemeManager& themes;
-    MainComponent::View view;
+    Workspace workspace;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
 };
@@ -146,7 +154,7 @@ public:
     {
         const auto parameters = getCommandLineParameters();
         return parameters.contains ("PluginScan") || parameters.contains ("--run-tests")
-            || parameters.contains ("--write-stress-project");
+            || parameters.contains ("--write-stress-project") || parameters.contains (kDataFolderOption);
     }
 
     void initialise (const juce::String& commandLine) override
@@ -177,19 +185,22 @@ public:
         }
        #endif
 
+        const auto chosenFolder = getDataFolder (commandLine);
+        const auto folder = chosenFolder != juce::File() ? chosenFolder
+                                : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile (getApplicationName());
+
         // A windowed app has no console, so the log needs a file to be readable
         // outside a debugger. Tracktion logs through the same logger.
-        logger.reset (juce::FileLogger::createDefaultAppLogger (
-            getApplicationName(), getApplicationName() + ".log",
-            getApplicationName() + " " + getApplicationVersion()));
+        const auto logName = getApplicationName() + ".log", logTitle = getApplicationName() + " " + getApplicationVersion();
+        logger.reset (chosenFolder != juce::File() ? new juce::FileLogger (folder.getChildFile (logName), logTitle)
+                                                   : juce::FileLogger::createDefaultAppLogger (getApplicationName(), logName, logTitle));
         juce::Logger::setCurrentLogger (logger.get());
 
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
 
-        const auto folder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile (getApplicationName());
         preferences = std::make_unique<Preferences> (folder);
         themes = std::make_unique<ThemeManager> (*preferences, lookAndFeel);
-        session = std::make_unique<PlaybackSession> (*preferences);
+        session = std::make_unique<PlaybackSession> (*preferences, folder);
         projects = std::make_unique<ProjectCommands> (*session, *preferences, folder.getChildFile ("Autosave"));
         mainWindow = std::make_unique<MainWindow> (*session, *projects, *preferences, *themes);
 
@@ -197,7 +208,11 @@ public:
         juce::MessageManager::callAsync ([this, commandLine]
         {
             if (projects != nullptr)
-                projects->offerRecovery ([this, commandLine] { openFromCommandLine (commandLine); });
+                projects->offerRecovery ([this, commandLine]
+                {
+                    if (! openFromCommandLine (commandLine))
+                        projects->openLastProject();
+                });
         });
     }
 
@@ -241,12 +256,38 @@ public:
     }
 
 private:
-    void openFromCommandLine (const juce::String& commandLine)
-    {
-        const auto path = commandLine.trim().unquoted();
+    /** Keeps the settings, the log and unsaved recordings somewhere else. The app can then run
+        beside another copy of itself, which is how it is tested without touching the user's.
+    */
+    static constexpr auto kDataFolderOption = "--data-folder=";
 
-        if (projects != nullptr && juce::File::isAbsolutePath (path) && path.endsWithIgnoreCase (projectFile::kExtension))
-            projects->open (juce::File (path));
+    static juce::File getDataFolder (const juce::String& commandLine)
+    {
+        for (const auto& argument : juce::StringArray::fromTokens (commandLine, true))
+            if (const auto path = argument.unquoted().fromFirstOccurrenceOf (kDataFolderOption, false, false).unquoted();
+                juce::File::isAbsolutePath (path))
+                return juce::File (path);
+
+        return {};
+    }
+
+    /** False if there is no project in it. */
+    bool openFromCommandLine (const juce::String& commandLine)
+    {
+        // The path may come without quotation marks, so only take away what is known.
+        auto rest = commandLine;
+
+        for (const auto& argument : juce::StringArray::fromTokens (commandLine, true))
+            if (argument.contains (kDataFolderOption))
+                rest = rest.replace (argument, {});
+
+        const auto path = rest.trim().unquoted();
+
+        if (projects == nullptr || ! juce::File::isAbsolutePath (path) || ! path.endsWithIgnoreCase (projectFile::kExtension))
+            return false;
+
+        projects->open (juce::File (path));
+        return true;
     }
 
     DarkLookAndFeel lookAndFeel;

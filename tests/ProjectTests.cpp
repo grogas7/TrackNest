@@ -1,11 +1,14 @@
 #include "TestEdit.h"
 
+#include "../src/AudioInputs.h"
 #include "../src/Automation.h"
 #include "../src/ChangeTracker.h"
 #include "../src/MissingAudio.h"
 #include "../src/PluginChain.h"
 #include "../src/Preferences.h"
 #include "../src/Routing.h"
+#include "../src/StoredView.h"
+#include "../src/TimelineView.h"
 
 namespace te = tracktion;
 
@@ -24,6 +27,9 @@ public:
         testMissingAudio();
         testBadFiles();
         testBackup();
+        testArming();
+        testTempo();
+        testView();
         testPreferences();
     }
 
@@ -264,7 +270,9 @@ private:
     {
         beginTest ("Only what the user does counts as an unsaved change");
         TestEdit t;
-        ChangeTracker changes (*t.edit);
+        auto isUserInPluginWindow = false;
+        auto hasSilentChange = false;
+        ChangeTracker changes (*t.edit, { [&] { return isUserInPluginWindow; }, [&] { return std::exchange (hasSilentChange, false); } });
         t.commands.onParameterChange = [&changes] { changes.touch(); };
         expect (! changes.hasChanges(), "none in a new project");
         t.addTone (0, 0.0);
@@ -281,6 +289,21 @@ private:
         t.edit->markAsChanged();
         expect (! changes.hasChanges(), "nor a plugin that says so by itself");
         expect (! t.edit->hasChangedSinceSaved(), "which is not held against the next one");
+        isUserInPluginWindow = true;
+        expect (! changes.hasChanges(), "nor when the user comes to the plugin later");
+        t.edit->markAsChanged();
+        expect (changes.hasChanges(), "but what a plugin reports while the user is changing it");
+        changes.reset();
+        isUserInPluginWindow = false;
+
+        const auto before = t.edit->getTimeOfLastChange();
+        juce::Thread::sleep (5);
+        hasSilentChange = true;
+        expect (changes.hasChanges(), "and using a plugin that never reports anything");
+        expect (t.edit->getTimeOfLastChange() > before, "which the autosave has to know");
+        hasSilentChange = true;
+        changes.reset();
+        expect (! changes.hasChanges(), "saved along with the rest");
         t.commands.beginParameterChange (*t.track (0).getVolumePlugin()->volParam);
         expect (changes.hasChanges(), "but a parameter moved by hand");
 
@@ -461,6 +484,163 @@ private:
         expect (contents.original == juce::File(), "or that there was none");
     }
 
+    void testArming()
+    {
+        beginTest ("No track is armed in a project that was just opened");
+        TestEdit t;
+        const auto project = t.folder.getChildFile ("Armed.tracktionedit");
+        expect (projectFile::write (*t.edit, project, {}).wasOk());
+
+        // As an earlier version left it, one track for audio and one for MIDI.
+        auto xml = juce::parseXML (project);
+        auto* inputs = xml->createNewChildElement ("INPUTDEVICES");
+
+        for (int i = 0; i < 2; ++i)
+        {
+            auto* destination = inputs->createNewChildElement ("INPUTDEVICE")->createNewChildElement ("INPUTDEVICEDESTINATION");
+            destination->setAttribute ("targetID", t.track (i).itemID.toString());
+            destination->setAttribute ("armed", 1);
+        }
+
+        expect (xml->writeTo (project));
+        projectFile::Contents contents;
+        expect (projectFile::read (project, contents).wasOk());
+        int numFound = 0;
+
+        const std::function<void (const juce::ValueTree&)> check = [&] (const auto& tree)
+        {
+            if (tree.hasType (te::IDs::INPUTDEVICEDESTINATION))
+            {
+                ++numFound;
+                expect (! static_cast<bool> (tree[te::IDs::armed]));
+                expect (tree.hasProperty (te::IDs::targetID), "but still connected");
+            }
+
+            for (const auto& child : tree)
+                check (child);
+        };
+
+        check (contents.state);
+        expectEquals (numFound, 2);
+    }
+
+    void testTempo()
+    {
+        beginTest ("Changing the tempo keeps everything on its beat");
+        TestEdit t;
+        auto& tone = t.addTone (0, 2.0);
+        auto* notes = t.commands.insertMidiClip (t.track (1), seconds (4.0));
+        notes->getSequence().addNote (60, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (1.0), 100, 0, nullptr);
+        auto& volume = *t.track (0).getVolumePlugin()->volParam;
+        automation::addPoint (t.commands, volume, seconds (3.0), 0.5f);
+        t.edit->getTransport().setLoopRange ({ seconds (0.0), seconds (4.0) });
+        t.movePlayhead (2.0);
+
+        t.commands.setTempo (60.0);
+        const auto expectAt = [this] (te::TimePosition time, double expected, const char* what)
+        {
+            expectWithinAbsoluteError (time.inSeconds(), expected, 0.0001, what);
+        };
+
+        expectWithinAbsoluteError (t.edit->tempoSequence.getBpmAt ({}), 60.0, 0.0001);
+        expectAt (tone.getPosition().getStart(), 4.0, "audio");
+        expectWithinAbsoluteError (tone.getPosition().getLength().inSeconds(), 2.0, 0.0001, "at the speed it was recorded");
+        expectAt (notes->getPosition().getStart(), 8.0, "MIDI");
+        expectAt (notes->getPosition().getEnd(), 16.0, "two bars of it");
+        expectAt (notes->getSequence().getNote (0)->getEditStartTime (*notes), 10.0, "its notes");
+        expectAt (volume.getCurve().getPointTime (0), 6.0, "automation");
+        expectAt (t.edit->getTransport().getLoopRange().getEnd(), 8.0, "the loop");
+        expectAt (t.edit->getTransport().getPosition(), 4.0, "the playhead");
+
+        beginTest ("One undo brings the tempo and everything back");
+        t.commands.undo();
+        expectWithinAbsoluteError (t.edit->tempoSequence.getBpmAt ({}), 120.0, 0.0001);
+        expectAt (tone.getPosition().getStart(), 2.0, "audio");
+        expectAt (notes->getPosition().getStart(), 4.0, "MIDI");
+        expectAt (volume.getCurve().getPointTime (0), 3.0, "automation");
+        expectAt (t.edit->getTransport().getLoopRange().getEnd(), 4.0, "the loop");
+        t.commands.redo();
+        expectAt (notes->getPosition().getStart(), 8.0, "and redo changes it again");
+        expectAt (t.edit->getTransport().getLoopRange().getEnd(), 8.0, "the loop");
+
+        beginTest ("The tempo stays within limits, and is saved with the time signature");
+        t.commands.setTempo (1000.0);
+        expectWithinAbsoluteError (t.edit->tempoSequence.getBpmAt ({}), 300.0, 0.0001);
+        t.commands.setTempo (1.0);
+        expectWithinAbsoluteError (t.edit->tempoSequence.getBpmAt ({}), 20.0, 0.0001);
+        t.commands.setTempo (97.5);
+        t.commands.setBeatsPerBar (3);
+        const auto barOfBeat = [] (TestEdit& e, double beat)
+        {
+            return e.edit->tempoSequence.toBarsAndBeats (e.edit->tempoSequence.toTime (te::BeatPosition::fromBeats (beat + 0.01))).bars;
+        };
+        expectEquals (barOfBeat (t, 2.0), 0);
+        expectEquals (barOfBeat (t, 3.0), 1, "three beats to the bar");
+
+        const auto project = t.folder.getChildFile ("Tempo.tracktionedit");
+        expect (projectFile::write (*t.edit, project, {}).wasOk());
+        TestEdit o (project);
+        expectWithinAbsoluteError (o.edit->tempoSequence.getBpmAt ({}), 97.5, 0.0001);
+        expectEquals (o.edit->tempoSequence.getTimeSigAt (te::TimePosition()).getStringTimeSig(), juce::String ("3/4"));
+        expectEquals (barOfBeat (o, 3.0), 1);
+        expectWithinAbsoluteError (o.clip (1, 0).getPosition().getStart().inSeconds(), notes->getPosition().getStart().inSeconds(), 0.0001);
+
+        beginTest ("The same tempo again is not a step to undo");
+        while (t.commands.canUndo())
+            t.commands.undo();
+
+        t.commands.setTempo (120.0);
+        t.commands.setBeatsPerBar (4);
+        expect (! t.commands.canUndo());
+    }
+
+    void testView()
+    {
+        beginTest ("The zoom and the scroll position are saved, without counting as a change");
+        TestEdit t;
+        expect (! StoredView::load (*t.edit).has_value());
+        ChangeTracker changes (*t.edit, { [] { return true; }, [] { return false; } });
+
+        for (int i = 0; i < 12; ++i)
+            t.commands.addTrack();
+
+        changes.reset();
+
+        {
+            TimelineView view (t.commands);
+            view.setSize (1000, 500);
+            view.zoom (4.0);
+            view.storeView();
+        }
+
+        expect (! changes.hasChanges());
+        auto stored = StoredView::load (*t.edit);
+        expect (stored.has_value());
+        expectWithinAbsoluteError (stored->pixelsPerSecond, 400.0, 0.001);
+        StoredView { stored->pixelsPerSecond, 7.25, 160 }.store (*t.edit);
+        const auto project = t.folder.getChildFile ("View.tracktionedit");
+        expect (projectFile::write (*t.edit, project, {}).wasOk());
+
+        TestEdit o (project);
+        {
+            TimelineView view (o.commands);
+            view.setSize (1000, 500);
+            view.storeView();
+        }
+        stored = StoredView::load (*o.edit);
+        expect (stored.has_value());
+        expectWithinAbsoluteError (stored->pixelsPerSecond, 400.0, 0.001);
+        expectWithinAbsoluteError (stored->firstVisibleSecond, 7.25, 0.001);
+        expectEquals (stored->top, 160);
+
+        beginTest ("A damaged view is put right");
+        StoredView { 1.0e9, -5.0, -20 }.store (*o.edit);
+        stored = StoredView::load (*o.edit);
+        expectEquals (stored->pixelsPerSecond, TimelineScale::kMaxPixelsPerSecond);
+        expectEquals (stored->firstVisibleSecond, 0.0);
+        expectEquals (stored->top, 0);
+    }
+
     void testPreferences()
     {
         beginTest ("Preferences are kept");
@@ -472,6 +652,10 @@ private:
             expect (preferences.getPluginFolders() == nullptr);
             expectEquals (preferences.getAutosaveMinutes(), 5);
             expectEquals (preferences.getInterfaceScale(), 1.0);
+            expect (preferences.getStartsWithLastProject());
+            expect (preferences.getProjectBeingOpened() == juce::File());
+            const Workspace fresh = preferences.getWorkspace();
+            expect (fresh.panels.actions && fresh.panels.browser && ! fresh.panels.bottom && fresh.window.isEmpty());
 
             for (int i = 0; i < 12; ++i)
                 preferences.addRecentProject (t.folder.getChildFile ("Project " + juce::String (i) + ".tracktionedit"));
@@ -485,6 +669,16 @@ private:
             preferences.setProjectFolder (t.folder);
             preferences.setAutosaveMinutes (0);
             preferences.setInterfaceScale (1.25);
+            preferences.setStartsWithLastProject (false);
+            preferences.setProjectBeingOpened (t.folder.getChildFile ("Crashes.tracktionedit"));
+
+            Workspace workspace;
+            workspace.panels = { false, true, true };
+            workspace.sizes = { 180.0, 333.0, 412.0 };
+            workspace.browserTab = 2;
+            workspace.bottomTab = 1;
+            workspace.window = "fs 10 20 1300 700";
+            preferences.setWorkspace (workspace);
         }
 
         expect (t.folder.getChildFile ("Preferences.xml").existsAsFile());
@@ -499,8 +693,20 @@ private:
         expect (preferences.getProjectFolder() == t.folder);
         expectEquals (preferences.getAutosaveMinutes(), 0);
         expectEquals (preferences.getInterfaceScale(), 1.25);
+        expect (! preferences.getStartsWithLastProject(), "start");
+        expect (preferences.getProjectBeingOpened() == t.folder.getChildFile ("Crashes.tracktionedit"), "being opened");
+        preferences.setProjectBeingOpened ({});
+        expect (preferences.getProjectBeingOpened() == juce::File(), "removed for good, also if it was there from the start");
+
+        const auto workspace = preferences.getWorkspace();
+        expect (! workspace.panels.actions && workspace.panels.browser && workspace.panels.bottom, "panels");
+        expect (workspace.sizes == std::array<double, 3> { 180.0, 333.0, 412.0 }, "sizes");
+        expect (workspace.browserTab == 2 && workspace.bottomTab == 1, "tabs");
+        expectEquals (workspace.window, juce::String ("fs 10 20 1300 700"));
 
         beginTest ("An empty list of plugin folders is not the default one");
+        preferences.usePluginFolderDefaults();
+        expect (preferences.getPluginFolders() == nullptr, "chosen in an earlier session");
         preferences.setPluginFolders ({});
         expect (preferences.getPluginFolders() != nullptr && preferences.getPluginFolders()->getNumPaths() == 0);
         preferences.usePluginFolderDefaults();

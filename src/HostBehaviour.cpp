@@ -1,5 +1,8 @@
 #include "HostBehaviour.h"
 
+#include "BusyNotice.h"
+#include "Routing.h"
+
 namespace te = tracktion;
 
 juce::File HostBehaviour::getRecordingsFolder (te::Engine& engine)
@@ -20,6 +23,25 @@ void HostBehaviour::setRecordingsFolder (te::Engine& engine, const juce::File& f
 juce::File HostBehaviour::getUnsavedRecordingsFolder (te::Engine& engine)
 {
     return engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("Recordings");
+}
+
+bool HostBehaviour::shouldLoadPlugin (te::ExternalPlugin& plugin)
+{
+    BusyNotice::setDetail ("Loading " + plugin.getName() + "...");
+    return true;
+}
+
+bool HostBehaviour::keepMutedTracksRunning (te::Engine& engine, bool shouldRun)
+{
+    if (auto* behaviour = dynamic_cast<HostBehaviour*> (&engine.getEngineBehaviour()))
+        return std::exchange (behaviour->areMutedTracksRunning, shouldRun);
+
+    return false;
+}
+
+bool HostBehaviour::shouldProcessAuxSendWhenTrackIsMuted (te::AuxSendPlugin& send)
+{
+    return routing::isNeededForSolo (send);
 }
 
 juce::File HostBehaviour::getFileForNewAudioRecording (te::Track& track, const juce::String& extension)

@@ -25,7 +25,7 @@ juce::String describeValue (te::AutomatableParameter& parameter, float value)
 } // namespace
 
 //==============================================================================
-AutomationLane::AutomationLane (EditCommands& c, te::AudioTrack& t, te::AutomatableParameter& p, const TimelineScale& s)
+AutomationLane::AutomationLane (EditCommands& c, te::Track& t, te::AutomatableParameter& p, const TimelineScale& s)
     : commands (c),
       track (&t),
       plugin (p.getPlugin()),
@@ -64,6 +64,11 @@ float AutomationLane::yToValue (float y) const
 juce::Point<float> AutomationLane::toScreen (Point point) const
 {
     return { (float) scale.timeToX (point.time), valueToY (point.value) };
+}
+
+te::TimePosition AutomationLane::snapTime (float x, juce::ModifierKeys modifiers) const
+{
+    return timeGrid::snap (scale, commands.getEdit().tempoSequence, scale.xToTime (x), modifiers);
 }
 
 int AutomationLane::getNumPoints() const
@@ -286,7 +291,7 @@ void AutomationLane::mouseDown (const juce::MouseEvent& e)
     else
     {
         started.isNew = started.hasMoved = true;
-        started.point = { scale.xToTime (e.position.x), yToValue (e.position.y) };
+        started.point = { snapTime (e.position.x, e.mods), yToValue (e.position.y) };
         started.index = findFirstPointFrom (started.point.time);
 
         // After any that are at the same time.
@@ -310,7 +315,7 @@ void AutomationLane::mouseDrag (const juce::MouseEvent& e)
 
     drag->hasMoved = true;
     const auto position = e.position + drag->grabOffset;
-    drag->point = { std::clamp (scale.xToTime (position.x), drag->limits.getStart(), drag->limits.getEnd()),
+    drag->point = { std::clamp (snapTime (position.x, e.mods), drag->limits.getStart(), drag->limits.getEnd()),
                     yToValue (position.y) };
     repaint();
 }
@@ -344,7 +349,7 @@ void AutomationLane::mouseDoubleClick (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-AutomationLaneHeader::AutomationLaneHeader (EditCommands& c, te::AudioTrack& t, te::AutomatableParameter& p)
+AutomationLaneHeader::AutomationLaneHeader (EditCommands& c, te::Track& t, te::AutomatableParameter& p)
     : commands (c),
       track (&t),
       plugin (p.getPlugin()),

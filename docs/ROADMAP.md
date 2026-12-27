@@ -227,7 +227,8 @@ Done when:
 
 Status: done on Windows (2026-12-27) as version 0.1.0. The installer was installed, started and
 uninstalled, and the portable ZIP was started. macOS is not verified: only CI builds and tests it.
-The release workflow runs for the first time with the tag `v0.1.0`.
+The tag `v0.1.0` made the first release on GitHub, with the installer, the portable ZIP and the ZIP for
+macOS. Version 0.1.1 replaces it.
 
 Goal: Installable releases.
 
@@ -266,6 +267,50 @@ answered within 50 ms.
 
 
 
+## M7.1 — Stabilization after 0.1.0
+
+Status: done on Windows (2026-12-27) as version 0.1.1. macOS is not verified.
+
+Goal: Nothing gets lost, and the everyday work goes smoothly.
+
+What was wrong, and is not any more:
+
+- **VST3 plugins seemed to vanish.** They were saved, but the app started with an empty project that had
+  the same name, "Untitled". It now starts with the last project. A new one is called "New project" and
+  is never offered the name of a file that is there.
+- **AmpliTube's settings could be lost without a question**, as it does not tell the app that its knobs
+  were turned. Using its window now counts as a change.
+- **Bypassing AmpliTube before any sound had played crashed the app**, as with no audio device.
+- **Settings that were taken back stayed in effect until the next start**, such as folders for plugins.
+
+New:
+
+- Projects: opened with no track armed, clean until something is really changed, at the zoom and place
+  where they were left. The window and its panels are remembered.
+- Tempo and beats per bar, a metronome, and a count-in.
+- The master has plugins and automation. Automation can be written by moving controls while playing. A
+  soloed return is heard.
+- Space works in plugins' windows. A VST3 plugin's sliders can be undone.
+- Snapping, box selection, clips that make room for each other, a clipboard for notes and across projects.
+- Unused recordings can be cleaned up. A blocked microphone is explained. A notice shows while plugins load.
+
+To try by hand, as the tests cannot:
+
+1. **Plugins:** add AmpliTube 5, change its sound, close its window, save, quit, start the app. The
+   project opens by itself, with the same sound. Again with the plugin bypassed.
+2. **Unsaved changes:** open a saved project and a plugin's window. No star. Turn a knob. A star.
+3. **Space** in both plugins' windows plays and stops. In a search box it types a space.
+4. **Master:** put a plugin on it and hear it on every track. Bypass it.
+5. **Metronome and count-in:** record with one bar of count-in. The click is in time, and not in the
+   recording.
+6. **Writing automation:** press W, play, and move a fader, a send, the master and a plugin's slider.
+   Play it again.
+7. **Clips:** drag and trim with the magnet on and off, and with Alt. Drag a box. Put one clip on another
+   and undo. Copy one, open another project, and paste.
+8. **Monitoring:** with headphones on, arm a track, and tick "Hear armed inputs" in the Audio device tab.
+   You hear yourself, a little late, through the track's plugins. Untick it, and you do not.
+9. **Return:** solo a return that has a reverb. You hear the reverb alone.
+
 ## Later
 
 - Sign the installer, and sign and notarize the app for macOS. Both need certificates.
@@ -273,4 +318,12 @@ answered within 50 ms.
 - Host plugins in a process of their own, so that one that crashes does not take the app with it.
   Deferred, as the known issues in the README say.
 
-- ASIO on Windows.
+- ASIO on Windows. It needs Steinberg's SDK, which nobody but the user can get and agree to.
+
+- Keep a microphone and an output of different devices together, by resampling one of them.
+
+- Choose between the takes of a loop.
+
+- Other languages, and shortcuts that can be changed.
+
+- Find the 64-byte leak that debug builds report after a plugin's window was open.

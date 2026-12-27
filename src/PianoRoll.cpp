@@ -323,7 +323,7 @@ void PianoRoll::refreshControls()
 
     title.setText (hasClip ? clip->getName() + (clip->getTrack() != nullptr ? " on " + clip->getTrack()->getName() : juce::String())
                            : "No MIDI clip selected", juce::dontSendNotification);
-    hint.setText (hasClip ? "Click to draw, drag to move, right edge to resize, right-click to delete, Shift-drag to select"
+    hint.setText (hasClip ? "Click to draw, drag to move, right edge to resize, right-click to delete, Shift-drag to select, then copy, paste or duplicate"
                           : "Double-click an empty part of a track to make one, or record from a keyboard",
                   juce::dontSendNotification);
 

@@ -6,13 +6,18 @@
 #include <vector>
 
 /** Where each track is in the timeline: a row for the track itself, then one for each of
-    its automation lanes. Worked out afresh when needed, so it cannot be out of date.
+    its automation lanes. The master's lanes come first, below its row that is always in view.
+    Worked out afresh when needed, so it cannot be out of date.
 */
 class TrackRows final
 {
 public:
     explicit TrackRows (const juce::Array<tracktion::AudioTrack*>& tracks)
     {
+        if (auto* first = tracks.getFirst())
+            if (auto* master = first->edit.getMasterTrack())
+                totalHeight += automation::getShownLanes (*master).size() * metrics::automationLaneHeight;
+
         for (auto* track : tracks)
         {
             tops.push_back (totalHeight);
@@ -37,7 +42,7 @@ public:
             if (y >= getTop (i) && y < totalHeight)
                 return i;
 
-        return y < 0 ? 0 : (int) tops.size() + (y - totalHeight) / metrics::trackHeight;
+        return y < getTop (0) ? 0 : (int) tops.size() + (y - totalHeight) / metrics::trackHeight;
     }
 
 private:

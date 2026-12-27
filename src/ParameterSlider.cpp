@@ -14,11 +14,7 @@ ParameterSlider::ParameterSlider (EditCommands& c)
     setMouseClickGrabsKeyboardFocus (false);
 
     onDragStart = [this] { beginDrag(); };
-    onDragEnd = [this]
-    {
-        if (std::exchange (isDragging, false))
-            parameter->parameterChangeGestureEnd();
-    };
+    onDragEnd = [this] { endDrag(); };
 
     onValueChange = [this]
     {
@@ -28,17 +24,25 @@ ParameterSlider::ParameterSlider (EditCommands& c)
         const auto newValue = (float) getValue();
 
         // Not every change is part of a drag: a screen reader sets the value directly.
-        if (! isDragging)
-            commands.beginParameterChange (*parameter);
+        const auto isSingleChange = ! isDragging;
+
+        if (isSingleChange)
+            beginDrag();
 
         parameter->setNormalisedParameter (newValue, juce::sendNotification);
+
+        if (isSingleChange)
+            endDrag();
     };
 
+    commands.getEdit().getAutomationRecordManager().addListener (this);
     setEnabled (false);
 }
 
 ParameterSlider::~ParameterSlider()
 {
+    commands.getEdit().getAutomationRecordManager().removeListener (this);
+
     // Without telling onDisplayChange, as what it updates may be gone already.
     if (parameter != nullptr)
         parameter->removeListener (this);
@@ -75,15 +79,36 @@ void ParameterSlider::beginDrag()
         return;
 
     isDragging = true;
+    valueBeforeDrag = parameter->getCurrentExplicitValue();
     commands.beginParameterChange (*parameter);
+
+    // So that what is about to be written can be seen.
+    if (auto& edit = commands.getEdit(); edit.getTransport().isPlaying() && automation::isWriting (edit))
+        if (auto* track = automation::getTrack (*parameter))
+            automation::setLaneShown (*track, *parameter, true);
+
     parameter->parameterChangeGestureBegin();
+}
+
+void ParameterSlider::endDrag()
+{
+    if (! std::exchange (isDragging, false))
+        return;
+
+    parameter->parameterChangeGestureEnd();
+    commands.endParameterChange (*parameter, valueBeforeDrag);
+
+    // Moved while stopped, it goes back to where its curve has it.
+    if (auto& edit = commands.getEdit(); ! edit.getTransport().isPlaying() && automation::isControlling (*parameter))
+        automation::followCurves (edit);
 }
 
 void ParameterSlider::refresh()
 {
-    const auto isAutomated = parameter != nullptr && automation::isControlling (*parameter);
+    const auto isAutomated = parameter != nullptr && automation::isControlling (*parameter)
+                          && ! automation::isWriting (commands.getEdit());
     setEnabled (parameter != nullptr && ! isAutomated);
-    setTooltip (isAutomated ? "Follows its automation. Switch that off in its lane to move this by hand." : juce::String());
+    setTooltip (isAutomated ? "Follows its automation. To move this by hand, write automation while playing, or switch the automation off in its lane." : juce::String());
 
     if (parameter != nullptr)
         setValue (parameter->getCurrentNormalisedValue(), juce::dontSendNotification);

@@ -1,8 +1,10 @@
 #include "Recorder.h"
 
 #include "AudioInputs.h"
+#include "ClipOverlap.h"
 #include "HostBehaviour.h"
 #include "Log.h"
+#include "MicrophoneAccess.h"
 #include "MidiInputs.h"
 
 namespace te = tracktion;
@@ -125,7 +127,13 @@ juce::Result Recorder::start()
                 if (instance->isRecording (track->itemID))
                     sources.add (track->getName() + " from " + instance->owner.getName());
 
-    logMessage ("Recording from " + juce::String (transport.getPosition().inSeconds(), 3) + " s: " + sources.joinIntoString (", "));
+    // With a count-in, the playhead starts out before it.
+    auto from = transport.getPosition();
+
+    for (auto* track : te::getAudioTracks (edit))
+        from = std::max (from, trackInputs::getRecordingStart (*track).value_or (from));
+
+    logMessage ("Recording from " + juce::String (from.inSeconds(), 3) + " s: " + sources.joinIntoString (", "));
     return juce::Result::ok();
 }
 
@@ -178,6 +186,14 @@ void Recorder::recordingFinished (te::InputDeviceInstance& input, te::EditItemID
             logMessage ("Recorded MIDI on " + track->getName() + ", new clips: " + juce::String (clips.size()));
         else
             audioRecordingFinished (*track, input.owner, clips);
+
+        // What was recorded last is what the user wants to hear.
+        juce::Array<te::EditItemID> ids;
+
+        for (auto* clip : clips)
+            ids.add (clip->itemID);
+
+        makeRoomForClips (edit, ids);
     }
 
     if (onClipRecorded != nullptr)
@@ -215,9 +231,13 @@ void Recorder::audioRecordingFinished (te::AudioTrack& track, te::InputDevice& d
     }
 
     if (peak.has_value() && *peak <= kSilenceDb)
+    {
+        const auto problem = microphoneAccess::findProblem();
         warning = "Nothing but silence came in from " + device.getName() + ".\n\n"
+                  + (problem.isNotEmpty() ? problem : juce::String (
                   "Check that the microphone is not muted, that it is the input chosen in the Audio device tab, and that "
-                  "the system lets desktop apps use it. On Windows that is in Settings > Privacy & security > Microphone.";
+                  "the system lets desktop apps use it. On Windows that is in Settings > Privacy & security > Microphone."));
+    }
 }
 
 void Recorder::recordingStopped (te::SyncPoint, bool)

@@ -1,6 +1,8 @@
 #include "PluginAdding.h"
 
-void addPluginSoon (juce::Component& owner, PlaybackSession& session, tracktion::AudioTrack& track, const juce::PluginDescription& description,
+#include "BusyNotice.h"
+
+void addPluginSoon (juce::Component& owner, PlaybackSession& session, tracktion::Track& track, const juce::PluginDescription& description,
                     std::function<void (const juce::String& message, bool hasFailed)> report)
 {
     report ("Loading " + description.name + "...", false);
@@ -14,12 +16,17 @@ void addPluginSoon (juce::Component& owner, PlaybackSession& session, tracktion:
             return;
 
         // Looked up again, as the track can have been removed since.
-        auto* found = tracktion::findAudioTrackForID (session.getEdit(), trackID);
+        auto* found = tracktion::findTrackForID (session.getEdit(), trackID);
 
         if (found == nullptr)
             return;
 
-        const auto result = session.addPlugin (*found, description);
+        const auto result = [&]
+        {
+            const BusyNotice notice ("Loading " + description.name);
+            return session.addPlugin (*found, description);
+        }();
+
         report (result.wasOk() ? "Added " + description.name + " to " + found->getName() : result.getErrorMessage(), result.failed());
     });
 }

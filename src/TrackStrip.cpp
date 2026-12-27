@@ -137,7 +137,7 @@ void TrackStrip::refresh()
 
 void TrackStrip::paint (juce::Graphics& g)
 {
-    const auto isCurrent = commands.getCurrentTrack() == track.get();
+    const auto isCurrent = commands.isCurrent (*track);
 
     g.fillAll (isCurrent ? palette::raised().interpolatedWith (palette::selection(), 0.15f) : palette::header());
     g.setColour (palette::border());

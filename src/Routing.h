@@ -33,4 +33,14 @@ namespace routing
         changes which track has that number.
     */
     void refreshOutputs (tracktion::Edit&);
+
+    /** Whether a send has to be heard although its track is not: another track is soloed, and this
+        one leads to it. Not if the track itself is muted.
+    */
+    bool isNeededForSolo (tracktion::AuxSendPlugin&);
+
+    /** Call when what is muted, soloed or sent has changed. A soloed return plays what is sent to
+        it, without the tracks that send it.
+    */
+    void updateSolo (tracktion::Edit&);
 }

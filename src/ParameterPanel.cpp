@@ -33,7 +33,7 @@ public:
         automationButton.onClick = [this]
         {
             if (auto* parameter = slider.getParameter())
-                if (auto* track = dynamic_cast<te::AudioTrack*> (parameter->getTrack()))
+                if (auto* track = automation::getTrack (*parameter))
                     automation::setLaneShown (*track, *parameter, ! automation::isLaneShown (*track, *parameter));
         };
         addAndMakeVisible (automationButton);

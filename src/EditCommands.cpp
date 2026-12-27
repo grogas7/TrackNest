@@ -1,6 +1,7 @@
 #include "EditCommands.h"
 
 #include "Automation.h"
+#include "ClipOverlap.h"
 #include "Log.h"
 #include "PluginChain.h"
 #include "Routing.h"
@@ -35,11 +36,59 @@ private:
     juce::Array<juce::ValueTree> changed;
 };
 
+/** A move of a VST3 plugin's parameter, which has already happened when this is made. The plugin
+    is looked up each time, as removing it and undoing that can make a new object of it.
+*/
+class MoveParameter final : public juce::UndoableAction
+{
+public:
+    MoveParameter (te::AutomatableParameter& p, float from, float to)
+        : edit (p.getEdit()), pluginID (p.getPlugin()->itemID), parameterID (p.paramID), before (from), after (to) {}
+
+    bool perform() override     { return ! std::exchange (isDone, true) || set (after); }
+    bool undo() override        { return set (before); }
+
+private:
+    bool set (float value)
+    {
+        // One that has gone for good is no reason to give up on the rest of the history.
+        for (auto* plugin : te::getAllPlugins (edit, true))
+            if (plugin->itemID == pluginID)
+                if (auto parameter = plugin->getAutomatableParameterByID (parameterID))
+                    parameter->setParameter (value, juce::sendNotification);
+
+        return true;
+    }
+
+    te::Edit& edit;
+    const te::EditItemID pluginID;
+    const juce::String parameterID;
+    const float before, after;
+    bool isDone = false;
+};
+
+/** Tracktion keeps the loop out of the undo history. When it moves along with the tempo, undoing
+    that has to move it back.
+*/
+class MoveLoop final : public juce::UndoableAction
+{
+public:
+    MoveLoop (te::Edit& e, te::TimeRange from, te::TimeRange to) : edit (e), before (from), after (to) {}
+
+    bool perform() override     { edit.getTransport().setLoopRange (after); return true; }
+    bool undo() override        { edit.getTransport().setLoopRange (before); return true; }
+
+private:
+    te::Edit& edit;
+    const te::TimeRange before, after;
+};
+
 } // namespace
 
-EditCommands::EditCommands (te::Edit& e)
+EditCommands::EditCommands (te::Edit& e, std::shared_ptr<Clipboard> c)
     : edit (e),
-      selection (e.engine)
+      selection (e.engine),
+      clipboard (std::move (c))
 {
     selection.edit = &edit;
 }
@@ -73,6 +122,10 @@ void EditCommands::undoOrRedo (const std::function<void()>& step)
                     parameter->updateFromAttachedValue();
 
     automation::followCurves (edit);
+    routing::updateSolo (edit);
+
+    // A track that is back again has the mode it had when it was removed.
+    automation::setWriteMode (edit, automation::getWriteMode (edit));
 
     selectClips (selected);
 }
@@ -96,6 +149,40 @@ void EditCommands::perform (const juce::String& name, const std::function<void()
 }
 
 //==============================================================================
+void EditCommands::setTempo (double bpm)
+{
+    auto& transport = edit.getTransport();
+    auto& tempo = edit.tempoSequence.getTempoAt (transport.getPosition());
+    bpm = juce::jlimit (te::TempoSetting::minBPM, te::TempoSetting::maxBPM, bpm);
+
+    if (transport.isRecording() || juce::approximatelyEqual (bpm, tempo.getBpm()))
+        return;
+
+    const auto loop = transport.getLoopRange();
+    const auto playhead = edit.tempoSequence.toBeats (transport.getPosition());
+
+    perform ("Change tempo", [&]
+    {
+        tempo.setBpm (bpm);
+        edit.getUndoManager().perform (new MoveLoop (edit, loop, transport.getLoopRange()));
+    });
+
+    // While playing, it carries on from where it is.
+    if (! transport.isPlaying())
+        transport.setPosition (edit.tempoSequence.toTime (playhead));
+}
+
+void EditCommands::setBeatsPerBar (int beats)
+{
+    auto& signature = edit.tempoSequence.getTimeSigAt (edit.getTransport().getPosition());
+
+    if (edit.getTransport().isRecording() || (signature.numerator == beats && signature.denominator == 4))
+        return;
+
+    perform ("Change time signature", [&] { signature.setStringTimeSig (juce::String (beats) + "/4"); });
+}
+
+//==============================================================================
 juce::Array<te::AudioTrack*> EditCommands::getTracks() const
 {
     return te::getAudioTracks (edit);
@@ -109,13 +196,27 @@ te::AudioTrack* EditCommands::getCurrentTrack() const
     return getTracks().getFirst();
 }
 
-void EditCommands::setCurrentTrack (te::AudioTrack& track)
+te::Track* EditCommands::getCurrentChannel() const
 {
-    if (currentTrackID != track.itemID)
-    {
+    if (isMasterCurrent)
+        return edit.getMasterTrack();
+
+    return getCurrentTrack();
+}
+
+void EditCommands::setCurrentTrack (te::Track& track)
+{
+    const auto isMaster = track.isMasterTrack();
+
+    if (isMaster == isMasterCurrent && (isMaster || currentTrackID == track.itemID))
+        return;
+
+    isMasterCurrent = isMaster;
+
+    if (! isMaster)
         currentTrackID = track.itemID;
-        sendChangeMessage();
-    }
+
+    sendChangeMessage();
 }
 
 te::AudioTrack* EditCommands::insertTrackAtEnd()
@@ -123,7 +224,10 @@ te::AudioTrack* EditCommands::insertTrackAtEnd()
     auto* track = edit.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (edit), nullptr).get();
 
     if (track != nullptr)
+    {
         trackColours::assign (*track, &edit.getUndoManager());
+        automation::setWriteMode (edit, automation::getWriteMode (edit));
+    }
 
     return track;
 }
@@ -209,6 +313,7 @@ bool EditCommands::setOutput (te::AudioTrack& track, te::AudioTrack* destination
             track.getOutput().setOutputToDefaultDevice (false);
     });
 
+    routing::updateSolo (edit);
     return true;
 }
 
@@ -234,6 +339,7 @@ bool EditCommands::addSend (te::AudioTrack& track, te::AudioTrack& toReturn)
         track.pluginList.insertPlugin (send, index);
     });
 
+    routing::updateSolo (edit);
     return true;
 }
 
@@ -281,12 +387,14 @@ void EditCommands::setMuted (te::AudioTrack& track, bool shouldMute)
 {
     perform (shouldMute ? "Mute" : "Unmute",
              [&] { track.state.setProperty (te::IDs::mute, shouldMute, &edit.getUndoManager()); });
+    routing::updateSolo (edit);
 }
 
 void EditCommands::setSoloed (te::AudioTrack& track, bool shouldSolo)
 {
     perform (shouldSolo ? "Solo" : "Unsolo",
              [&] { track.state.setProperty (te::IDs::solo, shouldSolo, &edit.getUndoManager()); });
+    routing::updateSolo (edit);
 }
 
 void EditCommands::beginGainChange (te::AudioTrack& track)
@@ -309,6 +417,14 @@ void EditCommands::beginParameterChange (te::AutomatableParameter& parameter)
         onParameterChange();
 }
 
+void EditCommands::endParameterChange (te::AutomatableParameter& parameter, float valueBefore)
+{
+    const auto value = parameter.getCurrentExplicitValue();
+
+    if (dynamic_cast<te::ExternalPlugin*> (parameter.getPlugin()) != nullptr && ! juce::approximatelyEqual (value, valueBefore))
+        edit.getUndoManager().perform (new MoveParameter (parameter, valueBefore, value));
+}
+
 //==============================================================================
 void EditCommands::removePlugin (te::Plugin& plugin)
 {
@@ -318,7 +434,17 @@ void EditCommands::removePlugin (te::Plugin& plugin)
 
 void EditCommands::setPluginBypassed (te::Plugin& plugin, bool shouldBypass)
 {
-    perform ("Bypass " + plugin.getName(), [&] { plugin.setEnabled (! shouldBypass); });
+    if (plugin.isEnabled() != shouldBypass || ! plugin.canBeDisabled())
+        return;
+
+    // Not with Plugin::setEnabled(), which resets the plugin every time. AmpliTube crashes if that
+    // happens before it was ever prepared to play, as when there is no audio device.
+    perform (shouldBypass ? "Bypass " + plugin.getName() : "Switch on " + plugin.getName(),
+             [&] { plugin.state.setProperty (te::IDs::enabled, ! shouldBypass, &edit.getUndoManager()); });
+
+    // So that it does not go on with the echo of what it heard last.
+    if (! plugin.baseClassNeedsInitialising())
+        plugin.reset();
 }
 
 //==============================================================================
@@ -372,6 +498,8 @@ juce::Result EditCommands::importFiles (const juce::Array<juce::File>& files, te
 
                 start = start + length;
             }
+
+            makeRoomForClips (edit, added);
         });
 
         if (track != nullptr)
@@ -428,6 +556,8 @@ void EditCommands::moveSelectedClips (te::TimeDuration timeDelta, int trackDelta
             if (auto* target = tracks[from + trackDelta]; from >= 0 && trackDelta != 0 && target != nullptr)
                 clip->moveTo (*target);
         }
+
+        makeRoomForClips (edit, ids);
     });
 
     // Changing track gives a clip a new parent, which drops it from the selection.
@@ -449,7 +579,11 @@ void EditCommands::trimClipStart (te::Clip& clip, te::TimePosition newStart)
     newStart = std::clamp (newStart, getTrimLimits (clip).getStart(), latest);
 
     if (newStart != clip.getPosition().getStart())
-        perform ("Trim clip", [&] { clip.setStart (newStart, true, false); });
+        perform ("Trim clip", [&]
+        {
+            clip.setStart (newStart, true, false);
+            makeRoomForClips (edit, { clip.itemID });
+        });
 }
 
 void EditCommands::trimClipEnd (te::Clip& clip, te::TimePosition newEnd)
@@ -458,7 +592,11 @@ void EditCommands::trimClipEnd (te::Clip& clip, te::TimePosition newEnd)
     newEnd = std::clamp (newEnd, earliest, getTrimLimits (clip).getEnd());
 
     if (newEnd != clip.getPosition().getEnd())
-        perform ("Trim clip", [&] { clip.setEnd (newEnd, true); });
+        perform ("Trim clip", [&]
+        {
+            clip.setEnd (newEnd, true);
+            makeRoomForClips (edit, { clip.itemID });
+        });
 }
 
 te::MidiClip* EditCommands::insertMidiClip (te::AudioTrack& track, te::TimePosition time)
@@ -467,7 +605,15 @@ te::MidiClip* EditCommands::insertMidiClip (te::AudioTrack& track, te::TimePosit
     auto& tempo = edit.tempoSequence;
     auto bar = tempo.toBarsAndBeats (time);
     bar.beats = {};
-    const auto start = tempo.toTime (bar);
+    auto start = tempo.toTime (bar);
+
+    // An empty clip is not worth cutting into another one for. They are in order of time.
+    for (auto* clip : track.getClips())
+        if (const auto other = clip->getPosition().time; other.contains (start))
+            start = other.getEnd();
+
+    bar = tempo.toBarsAndBeats (start);
+    bar.beats = {};
     bar.bars += kNewClipBars;
     auto end = tempo.toTime (bar);
 
@@ -534,22 +680,26 @@ void EditCommands::deleteSelectedClips()
 }
 
 //==============================================================================
-std::vector<EditCommands::CopiedClip> EditCommands::copyOfSelection() const
+std::vector<Clipboard::Clip> EditCommands::copyOfSelection() const
 {
     const auto tracks = getTracks();
-    std::vector<CopiedClip> copies;
+    auto& tempo = edit.tempoSequence;
+    std::vector<Clipboard::Clip> copies;
 
     for (auto* clip : getSelectedClips())
     {
         clip->flushStateToValueTree();
-        copies.push_back ({ clip->state.createCopy(), clip->type, clip->getName(), clip->getPosition(),
+        const auto position = clip->getPosition();
+        const auto start = tempo.toBeats (position.getStart());
+        copies.push_back ({ clip->state.createCopy(), clip->type, clip->getName(), start, tempo.toBeats (position.getEnd()) - start,
+                            clip->getOffsetInBeats(), position.getLength(), position.getOffset(),
                             tracks.indexOf (dynamic_cast<te::AudioTrack*> (clip->getTrack())) });
     }
 
     return copies;
 }
 
-void EditCommands::insertCopies (const std::vector<CopiedClip>& copies, te::TimeDuration timeOffset, int trackOffset)
+void EditCommands::insertCopies (const std::vector<Clipboard::Clip>& copies, te::BeatDuration offset, int trackOffset)
 {
     juce::Array<te::EditItemID> ids;
 
@@ -561,22 +711,27 @@ void EditCommands::insertCopies (const std::vector<CopiedClip>& copies, te::Time
             if (insertTrackAtEnd() == nullptr)
                 return;
 
-        auto position = copy.position;
-        position.time = position.time + timeOffset;
+        // Notes follow the tempo of the project they are in, and audio does not.
+        const auto isMidi = copy.type == te::TrackItem::Type::midi;
+        const auto start = edit.tempoSequence.toTime (copy.start + offset);
+        const auto end = isMidi ? edit.tempoSequence.toTime (copy.start + offset + copy.length) : start + copy.audioLength;
+        const auto contentOffset = isMidi ? te::TimeDuration::fromSeconds (copy.offset.inBeats() / edit.tempoSequence.getBeatsPerSecondAt (start))
+                                          : copy.audioOffset;
 
         // This overload gives the copy an ID of its own.
         if (auto* clip = getTracks()[index]->insertClipWithState (copy.state.createCopy(), copy.name, copy.type,
-                                                                  position, false, false))
+                                                                  { { start, end }, contentOffset }, false, false))
             ids.add (clip->itemID);
     }
 
+    makeRoomForClips (edit, ids);
     selectClips (ids);
 }
 
 void EditCommands::copySelectedClips()
 {
     if (auto copies = copyOfSelection(); ! copies.empty())
-        clipboard = std::move (copies);
+        clipboard->clips = std::move (copies);
 }
 
 void EditCommands::cutSelectedClips()
@@ -587,15 +742,18 @@ void EditCommands::cutSelectedClips()
 
 void EditCommands::paste()
 {
-    if (clipboard.empty())
+    // The clipboard can change while this is still at it.
+    const auto copies = clipboard->clips;
+
+    if (copies.empty())
         return;
 
-    auto firstStart = clipboard.front().position.getStart();
+    auto firstStart = copies.front().start;
     auto topTrack = std::numeric_limits<int>::max();
 
-    for (const auto& clip : clipboard)
+    for (const auto& clip : copies)
     {
-        firstStart = std::min (firstStart, clip.position.getStart());
+        firstStart = std::min (firstStart, clip.start);
         topTrack = std::min (topTrack, clip.trackIndex);
     }
 
@@ -603,7 +761,7 @@ void EditCommands::paste()
 
     perform ("Paste", [&]
     {
-        insertCopies (clipboard, edit.getTransport().getPosition() - firstStart, targetTrack - topTrack);
+        insertCopies (copies, edit.tempoSequence.toBeats (edit.getTransport().getPosition()) - firstStart, targetTrack - topTrack);
     });
 }
 
@@ -614,10 +772,14 @@ void EditCommands::duplicateSelectedClips()
     if (copies.empty())
         return;
 
-    auto range = copies.front().position.time;
+    auto start = copies.front().start;
+    auto end = start;
 
     for (const auto& clip : copies)
-        range = range.getUnionWith (clip.position.time);
+    {
+        start = std::min (start, clip.start);
+        end = std::max (end, clip.start + clip.length);
+    }
 
-    perform ("Duplicate", [&] { insertCopies (copies, range.getLength(), 0); });
+    perform ("Duplicate", [&] { insertCopies (copies, end - start, 0); });
 }

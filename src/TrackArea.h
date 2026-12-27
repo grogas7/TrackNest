@@ -4,11 +4,14 @@
 #include "ClipComponent.h"
 #include "EditCommands.h"
 
+#include <optional>
+
 /** The lanes, the clips on them and the automation below them. Handles selecting, dragging, trimming and dropped
     files.
 
     A drag is only drawn until the mouse is let go. Then it changes the Edit once, so it
-    is one undo step and does not disturb playback on the way.
+    is one undo step and does not disturb playback on the way. Dragging over empty space
+    selects the clips it touches.
 */
 class TrackArea final : public juce::Component,
                         public juce::FileDragAndDropTarget,
@@ -74,6 +77,8 @@ private:
     tracktion::ClipPosition getShownPosition (tracktion::Clip&) const;
     int getTrackIndexAt (int y) const;
     void setDropPosition (int trackIndex, int x);
+    void selectInBox (juce::Rectangle<int>);
+    tracktion::TimePosition snap (tracktion::TimePosition, juce::ModifierKeys) const;
 
     EditCommands& commands;
     const TimelineScale& scale;
@@ -83,6 +88,11 @@ private:
     ClipComponent* grabbed = nullptr;
     Drag drag;
     bool selectOnlyOnMouseUp = false;
+
+    // The box being dragged, and what was selected before it.
+    bool canStartBox = false;
+    std::optional<juce::Rectangle<int>> box;
+    juce::Array<tracktion::EditItemID> selectedBeforeBox;
 
     int dropTrackIndex = -1, dropX = 0;
     bool isShowingRecording = false;

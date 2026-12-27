@@ -19,6 +19,10 @@ public:
     void createNew();
     void open();
     void open (const juce::File&);
+
+    /** For the start of the app: opens the latest project, if the user wants that. */
+    void openLastProject();
+
     void save();
     void saveAs();
 

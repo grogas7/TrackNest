@@ -4,7 +4,9 @@
 #include "ColourEditor.h"
 #include "DevicePanel.h"
 #include "HostBehaviour.h"
+#include "ProjectFile.h"
 #include "SettingsPanel.h"
+#include "UnusedRecordings.h"
 
 #include <algorithm>
 
@@ -402,21 +404,71 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
-FilesPage::FilesPage (Preferences& preferences, PlaybackSession& session)
+FilesPage::FilesPage (Preferences& p, PlaybackSession& s)
+    : preferences (p),
+      session (s)
 {
     auto& engine = session.getEdit().engine;
     const auto recordings = HostBehaviour::getUnsavedRecordingsFolder (engine);
     const auto appFolder = engine.getPropertyStorage().getAppPrefsFolder();
 
     addSection ("Projects");
-    addRow ("Project folder", std::make_unique<FolderRow> ([&preferences] { return preferences.getProjectFolder(); },
-                                                           [&preferences] (const auto& folder) { preferences.setProjectFolder (folder); }), 0);
+    addRow ("Project folder", std::make_unique<FolderRow> ([this] { return preferences.getProjectFolder(); },
+                                                           [this] (const auto& folder) { preferences.setProjectFolder (folder); }), 0);
     addNote ("Where new projects are offered a place. Recordings go beside the project, in a folder of the same name.");
+
+    if (const auto file = session.getProjectFile(); file != juce::File())
+        addRow ("This one's recordings", std::make_unique<FolderRow> ([file] { return projectFile::getRecordingsFolder (file); }, nullptr), 0);
+
+    auto& cleanUp = addRow ("Unused recordings", std::make_unique<juce::TextButton> ("Clean up..."), 140);
+    cleanUp.onClick = [this] { cleanUpRecordings(); };
+    addNote ("Takes that were deleted, undone or recorded over. You see what was found before anything happens.");
 
     addSection ("Kept by the app");
     addRow ("Recordings", std::make_unique<FolderRow> ([recordings] { return recordings; }, nullptr), 0);
-    addNote ("Made before the project was saved for the first time. The app never deletes them.");
+    addNote ("Made before the project was saved for the first time. Saving copies them to the project. They stay here until you clean up.");
     addRow ("Settings and log", std::make_unique<FolderRow> ([appFolder] { return appFolder; }, nullptr), 0);
+}
+
+void FilesPage::cleanUpRecordings()
+{
+    const auto unused = session.findUnusedRecordings (preferences.getRecentProjects(), preferences.getProjectFolder());
+    const auto show = [] (juce::MessageBoxOptions options, std::function<void (int)> callback)
+    {
+        juce::AlertWindow::showAsync (options.withIconType (juce::MessageBoxIconType::InfoIcon).withTitle ("Unused recordings"), std::move (callback));
+    };
+
+    if (unused.isEmpty())
+    {
+        show (juce::MessageBoxOptions().withButton ("OK").withMessage (
+                  "Every recording is used by a project, or was made since the app started.\n\nThose from today's session can still come back "
+                  "by undoing, so they are left alone until the app is started again."), nullptr);
+        return;
+    }
+
+    constexpr int maxShown = 6;
+    juce::StringArray names;
+
+    for (int i = 0; i < juce::jmin (maxShown, unused.size()); ++i)
+        names.add (unused[i].getFileName() + "   (" + unused[i].getParentDirectory().getFileName() + ")");
+
+    if (unused.size() > maxShown)
+        names.add ("and " + juce::String (unused.size() - maxShown) + " more");
+
+    show (juce::MessageBoxOptions().withButton ("Move to the recycle bin").withButton ("Cancel").withMessage (
+              juce::String (unused.size()) + (unused.size() == 1 ? " recording is" : " recordings are") + " not used by the open project, your recent projects "
+              "or any project in your project folder. Together they take up " + juce::File::descriptionOfSizeInBytes (unusedRecordings::getTotalSize (unused)) + ".\n\n"
+              + names.joinIntoString ("\n") + "\n\nProjects you keep in other folders, and have not opened for a while, are not looked at."),
+          [show, unused] (int button)
+    {
+        if (button != 1)
+            return;
+
+        const auto left = unusedRecordings::moveToBin (unused);
+        show (juce::MessageBoxOptions().withButton ("OK").withMessage (
+                  left.isEmpty() ? "They are in the recycle bin."
+                                 : juce::String (left.size()) + " could not be moved. Another program may be using them."), nullptr);
+    });
 }
 
 //==============================================================================
@@ -437,6 +489,10 @@ GeneralPage::GeneralPage (Preferences& preferences)
         chosen = choices.size();
 
     choices.add ("Off");
+
+    addSection ("Start");
+    addChoice ("When the app starts", { "Open the last project", "Start a new project" }, preferences.getStartsWithLastProject() ? 0 : 1,
+               [&preferences] (int index) { preferences.setStartsWithLastProject (index == 0); });
 
     addSection ("Autosave");
     addChoice ("Save a backup", choices, chosen, [&preferences] (int index)

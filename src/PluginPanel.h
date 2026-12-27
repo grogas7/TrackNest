@@ -34,7 +34,7 @@ private:
     EditCommands& commands;
     PluginScanner& scanner;
 
-    tracktion::AudioTrack::Ptr track;
+    tracktion::Track::Ptr track;        // Or the master.
 
     juce::Label title, status, latency;
     juce::TextButton addButton { "Add plugin" }, scanButton { "Rescan" };

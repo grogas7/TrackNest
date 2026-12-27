@@ -2,16 +2,9 @@
 
 namespace te = tracktion;
 
-namespace
-{
-
-/** Tracktion passes on what a plugin says after half a second. */
-constexpr juce::uint32 kReportDelayMs = 1500;
-
-} // namespace
-
-ChangeTracker::ChangeTracker (te::Edit& e)
-    : edit (e)
+ChangeTracker::ChangeTracker (te::Edit& e, PluginUse u)
+    : edit (e),
+      pluginUse (std::move (u))
 {
     reset();
     edit.getUndoManager().addChangeListener (this);
@@ -27,30 +20,24 @@ void ChangeTracker::reset()
     // The undo history announces changes later. These belong to what was just saved.
     edit.getUndoManager().dispatchPendingMessages();
     edit.resetChangedStatus();
+    pluginUse.takeSilentChange();
     isChanged = false;
-}
-
-bool ChangeTracker::isAnyPluginWindowOpen() const
-{
-    for (auto* plugin : te::getAllPlugins (edit, true))
-        if (plugin->windowState != nullptr && plugin->windowState->isWindowShowing())
-            return true;
-
-    return false;
 }
 
 bool ChangeTracker::hasChanges()
 {
     edit.getUndoManager().dispatchPendingMessages();
 
-    const auto now = juce::Time::getMillisecondCounter();
-
-    if (isAnyPluginWindowOpen())
-        lastWindowTime = now;
+    if (pluginUse.takeSilentChange())
+    {
+        // Tells the autosave when it was, too.
+        edit.markAsChanged();
+        isChanged = true;
+    }
 
     if (! isChanged && edit.hasChangedSinceSaved())
     {
-        if (lastWindowTime != 0 && now - lastWindowTime < kReportDelayMs)
+        if (pluginUse.isUserChangingPlugins())
             isChanged = true;
         else
             edit.resetChangedStatus();

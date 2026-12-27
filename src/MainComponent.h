@@ -15,6 +15,7 @@
 #include "TimelineView.h"
 #include "TopBar.h"
 #include "TransportBar.h"
+#include "Workspace.h"
 
 #include <array>
 
@@ -31,23 +32,11 @@ class MainComponent final : public juce::Component,
                             private juce::Timer
 {
 public:
-    /** What is shown and how large, to look the same with another project. */
-    struct View
-    {
-        struct Panels
-        {
-            bool actions = true, browser = true, bottom = false;
-        };
-
-        Panels panels;
-        std::array<double, 3> sizes { 214, 350, 400 };      // Actions, browser, bottom panel.
-        int browserTab = 0, bottomTab = 0;
-    };
-
-    MainComponent (PlaybackSession&, ProjectCommands&, Preferences&, ThemeManager&, const View&);
+    MainComponent (PlaybackSession&, ProjectCommands&, Preferences&, ThemeManager&, const Workspace&);
     ~MainComponent() override;
 
-    View getView() const;
+    /** Which panels are open and their sizes, but not the window. */
+    Workspace getWorkspace() const;
 
     /** Add this to the window as a key listener to make the shortcuts work. */
     juce::KeyListener* getShortcuts()           { return commandManager.getKeyMappings(); }
@@ -62,7 +51,7 @@ private:
     void getCommandInfo (juce::CommandID, juce::ApplicationCommandInfo&) override;
     bool perform (const InvocationInfo&) override;
 
-    juce::StringArray getMenuBarNames() override                                    { return { "File", "Edit", "Track", "View", "Help" }; }
+    juce::StringArray getMenuBarNames() override                                    { return { "File", "Edit", "Track", "Transport", "View", "Help" }; }
     juce::PopupMenu getMenuForIndex (int index, const juce::String&) override;
     void menuItemSelected (int, int) override                                       {}
 
@@ -77,7 +66,7 @@ private:
     //==============================================================================
     enum Panel { actionsPanel, browserPanel, bottomPanelIndex, numPanels };
 
-    using ShownPanels = View::Panels;
+    using ShownPanels = Workspace::Panels;
     void setPanelsShown (ShownPanels, bool shouldAnimate);
     void timerCallback() override;
     void updatePanels();
@@ -93,6 +82,8 @@ private:
     void toggleBottomTab (BottomTab);
     bool isBottomTabShown (BottomTab) const;
     void toggleRecording();
+    void startOrStopRecording();
+    void setSnapping (bool);
 
     PlaybackSession& session;
     ProjectCommands& projects;

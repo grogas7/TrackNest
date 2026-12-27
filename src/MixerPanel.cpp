@@ -1,5 +1,6 @@
 #include "MixerPanel.h"
 
+#include "PluginChain.h"
 #include "Widgets.h"
 
 #include <algorithm>
@@ -35,7 +36,19 @@ MixerPanel::MixerPanel (EditCommands& c)
     masterName.setText ("Master", juce::dontSendNotification);
     widgets::style (masterName, fonts::body().withStyle ("Semibold"), Token::text);
     masterName.setJustificationType (juce::Justification::centred);
+    masterName.addMouseListener (this, false);
     addAndMakeVisible (masterName);
+
+    masterPlugins.setTitle ("Plugins on the master");
+    masterPlugins.onClick = [this]
+    {
+        selectMaster();
+
+        if (onShowPlugins != nullptr)
+            onShowPlugins();
+    };
+    widgets::keepFocusAway (masterPlugins);
+    addAndMakeVisible (masterPlugins);
     addAndMakeVisible (master);
 
     commands.addChangeListener (this);
@@ -60,6 +73,20 @@ void MixerPanel::changeListenerCallback (juce::ChangeBroadcaster* source)
 
     for (auto* strip : strips)
         strip->repaint();
+
+    repaint();
+}
+
+void MixerPanel::selectMaster()
+{
+    if (auto* channel = commands.getEdit().getMasterTrack())
+        commands.setCurrentTrack (*channel);
+}
+
+void MixerPanel::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.getEventRelativeTo (this).x >= viewport.getRight())
+        selectMaster();
 }
 
 void MixerPanel::refresh()
@@ -86,6 +113,9 @@ void MixerPanel::refresh()
 
     for (auto* strip : strips)
         strip->refresh();
+
+    if (auto* channel = commands.getEdit().getMasterTrack())
+        ChannelStrip::describePlugins (*channel, masterPlugins);
 }
 
 void MixerPanel::paint (juce::Graphics& g)
@@ -93,7 +123,9 @@ void MixerPanel::paint (juce::Graphics& g)
     g.fillAll (palette::canvas());
 
     const auto strip = getLocalBounds().withLeft (viewport.getRight() + 2);
-    g.setColour (palette::header());
+    auto* channel = commands.getEdit().getMasterTrack();
+    const auto isCurrent = channel != nullptr && commands.isCurrent (*channel);
+    g.setColour (isCurrent ? palette::raised().interpolatedWith (palette::selection(), 0.15f) : palette::header());
     g.fillRect (strip);
     g.setColour (palette::accent());
     g.fillRect (strip.withHeight (4));
@@ -108,6 +140,8 @@ void MixerPanel::resized()
 
     right.reduce (6, 6);
     masterName.setBounds (right.removeFromTop (20));
+    right.removeFromTop (3);
+    masterPlugins.setBounds (right.removeFromTop (20));
     right.removeFromTop (6);
     master.setBounds (right);
 

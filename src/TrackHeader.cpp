@@ -1,6 +1,7 @@
 #include "TrackHeader.h"
 
 #include "Automation.h"
+#include "AutomationMenu.h"
 #include "MidiInputs.h"
 #include "PluginChain.h"
 #include "Routing.h"
@@ -48,7 +49,7 @@ TrackHeader::TrackHeader (EditCommands& c, te::AudioTrack& t, std::function<void
     automationButton.setIconToken (Token::secondaryText);
     automationButton.setIconProportion (0.72f);
     removeButton.setIconToken (Token::mutedText);
-    automationButton.onClick = [this] { showAutomationMenu(); };
+    automationButton.onClick = [this] { showAutomationMenu (*track, automationButton); };
 
     pluginsButton.setTooltip ("Show this track's plugins");
     pluginsButton.onClick = [this, showPlugins = std::move (showPlugins)]
@@ -118,72 +119,13 @@ void TrackHeader::refresh()
     pluginsButton.setButtonText ("FX " + juce::String (numPlugins));
     pluginsButton.setToggleState (numPlugins > 0, juce::dontSendNotification);
 
-    const auto isAutomated = [this]
-    {
-        for (auto* plugin : track->pluginList)
-            for (auto* parameter : plugin->getAutomatableParameters())
-                if (automation::hasPoints (*parameter))
-                    return true;
-
-        return false;
-    };
-
-    automationButton.setToggleState (isAutomated(), juce::dontSendNotification);
+    automationButton.setToggleState (automation::hasPoints (*track), juce::dontSendNotification);
     repaint();
-}
-
-void TrackHeader::showAutomationMenu()
-{
-    auto offered = std::make_shared<juce::ReferenceCountedArray<te::AutomatableParameter>>();
-
-    // The ones with a lane are ticked. A star marks those with points, shown or not.
-    const auto addItem = [&] (juce::PopupMenu& menu, te::AutomatableParameter& parameter)
-    {
-        offered->add (&parameter);
-        menu.addItem (offered->size(), automation::getName (parameter) + (automation::hasPoints (parameter) ? " *" : ""),
-                      true, automation::isLaneShown (*track, parameter));
-    };
-
-    juce::PopupMenu menu;
-
-    for (auto* parameter : automation::getMixerParameters (*track))
-        addItem (menu, *parameter);
-
-    for (auto* plugin : pluginChain::getUserPlugins (*track))
-    {
-        constexpr int perMenu = 30;
-        const auto parameters = pluginChain::getParameters (*plugin);
-        juce::PopupMenu pluginMenu;
-
-        for (int start = 0; start < parameters.size(); start += perMenu)
-        {
-            const auto end = juce::jmin (start + perMenu, parameters.size());
-            juce::PopupMenu part;
-
-            for (int i = start; i < end; ++i)
-                addItem (parameters.size() > perMenu ? part : pluginMenu, *parameters[i]);
-
-            if (parameters.size() > perMenu)
-                pluginMenu.addSubMenu (juce::String (start + 1) + " to " + juce::String (end), part);
-        }
-
-        menu.addSubMenu (plugin->getName(), pluginMenu, ! parameters.isEmpty());
-    }
-
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (automationButton),
-                        [safeThis = SafePointer (this), offered] (int result)
-    {
-        if (safeThis == nullptr || result == 0)
-            return;
-
-        auto& parameter = *(*offered)[result - 1];
-        automation::setLaneShown (*safeThis->track, parameter, ! automation::isLaneShown (*safeThis->track, parameter));
-    });
 }
 
 void TrackHeader::paint (juce::Graphics& g)
 {
-    const auto isCurrent = commands.getCurrentTrack() == track.get();
+    const auto isCurrent = commands.isCurrent (*track);
 
     g.fillAll (isCurrent ? palette::raised().interpolatedWith (palette::selection(), 0.15f) : palette::header());
     g.setColour (palette::canvas());

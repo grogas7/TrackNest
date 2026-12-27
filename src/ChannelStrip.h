@@ -35,6 +35,9 @@ public:
     /** Updates everything from the track. */
     void refresh();
 
+    /** Has a button say which plugins a track has, which can be the master. */
+    static void describePlugins (tracktion::Track&, juce::TextButton&);
+
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;

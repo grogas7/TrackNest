@@ -4,11 +4,15 @@ namespace
 {
 
 constexpr auto kRecentProjects = "recentProjects";
+constexpr auto kStartWithLastProject = "startWithLastProject";
+constexpr auto kProjectBeingOpened = "projectBeingOpened";
 constexpr auto kPluginFolders = "pluginFolders";
 constexpr auto kProjectFolder = "projectFolder";
 constexpr auto kAutosaveMinutes = "autosaveMinutes";
+constexpr auto kSnapToGrid = "snapToGrid";
 constexpr auto kInterfaceScale = "interfaceScale";
 constexpr auto kFavouritePlugins = "favouritePlugins";
+constexpr auto kWorkspace = "workspace";
 constexpr auto kColourPreset = "colourPreset";
 constexpr auto kColourChanges = "colourChanges";
 
@@ -47,6 +51,10 @@ Preferences::Preferences (const juce::File& folder)
     options.millisecondsBeforeSaving = 0;
     options.storageFormat = juce::PropertiesFile::storeAsXML;
     properties.setStorageParameters (options);
+
+    // JUCE falls back on settings for all users, which with a folder of our own is the same file as
+    // it was when the app started. Settings that are removed would seem to still be there.
+    getFile().setFallbackPropertySet (nullptr);
 }
 
 void Preferences::set (juce::StringRef name, const juce::var& value)
@@ -96,6 +104,23 @@ void Preferences::clearRecentProjects()
     set (kRecentProjects, {});
 }
 
+bool Preferences::getStartsWithLastProject()                { return getFile().getBoolValue (kStartWithLastProject, true); }
+void Preferences::setStartsWithLastProject (bool should)    { set (kStartWithLastProject, should); }
+
+juce::File Preferences::getProjectBeingOpened()
+{
+    const auto path = getFile().getValue (kProjectBeingOpened);
+    return juce::File::isAbsolutePath (path) ? juce::File (path) : juce::File();
+}
+
+void Preferences::setProjectBeingOpened (const juce::File& file)
+{
+    if (file != juce::File())
+        set (kProjectBeingOpened, file.getFullPathName());
+    else
+        getFile().removeValue (kProjectBeingOpened);
+}
+
 //==============================================================================
 std::unique_ptr<juce::FileSearchPath> Preferences::getPluginFolders()
 {
@@ -140,6 +165,9 @@ void Preferences::setAutosaveMinutes (int minutes)
 {
     set (kAutosaveMinutes, minutes);
 }
+
+bool Preferences::isSnapping()                  { return getFile().getBoolValue (kSnapToGrid, true); }
+void Preferences::setSnapping (bool should)     { set (kSnapToGrid, should); }
 
 double Preferences::getInterfaceScale()
 {
@@ -189,6 +217,46 @@ void Preferences::setAppearance (const Appearance& appearance)
 
     for (const auto& item : kSwitches)
         set (item.name, appearance.*item.value);
+}
+
+//==============================================================================
+Workspace Preferences::getWorkspace()
+{
+    Workspace workspace;
+    const auto xml = getFile().getXmlValue (kWorkspace);
+
+    if (xml == nullptr)
+        return workspace;
+
+    auto& panels = workspace.panels;
+    panels.actions = xml->getBoolAttribute ("actions", panels.actions);
+    panels.browser = xml->getBoolAttribute ("browser", panels.browser);
+    panels.bottom = xml->getBoolAttribute ("bottom", panels.bottom);
+
+    // The window keeps them within what it can show.
+    workspace.sizes = { xml->getDoubleAttribute ("actionsWidth", workspace.sizes[0]),
+                        xml->getDoubleAttribute ("browserWidth", workspace.sizes[1]),
+                        xml->getDoubleAttribute ("bottomHeight", workspace.sizes[2]) };
+
+    workspace.browserTab = xml->getIntAttribute ("browserTab");
+    workspace.bottomTab = xml->getIntAttribute ("bottomTab");
+    workspace.window = xml->getStringAttribute ("window");
+    return workspace;
+}
+
+void Preferences::setWorkspace (const Workspace& workspace)
+{
+    juce::XmlElement xml ("WORKSPACE");
+    xml.setAttribute ("actions", workspace.panels.actions);
+    xml.setAttribute ("browser", workspace.panels.browser);
+    xml.setAttribute ("bottom", workspace.panels.bottom);
+    xml.setAttribute ("actionsWidth", workspace.sizes[0]);
+    xml.setAttribute ("browserWidth", workspace.sizes[1]);
+    xml.setAttribute ("bottomHeight", workspace.sizes[2]);
+    xml.setAttribute ("browserTab", workspace.browserTab);
+    xml.setAttribute ("bottomTab", workspace.bottomTab);
+    xml.setAttribute ("window", workspace.window);
+    getFile().setValue (kWorkspace, &xml);
 }
 
 juce::StringArray Preferences::getFavouritePlugins()

@@ -3,6 +3,7 @@
 #include "Theme.h"
 
 #include <cmath>
+#include <limits>
 
 namespace te = tracktion;
 
@@ -49,7 +50,7 @@ std::vector<timeGrid::Line> getSecondLines (const TimelineScale& scale, juce::Ra
             return lines;
 
         const auto isMajor = index % divisions == 0;
-        lines.push_back ({ x, isMajor, isMajor ? formatSeconds (seconds, spacing) : juce::String() });
+        lines.push_back ({ x, te::TimePosition::fromSeconds (seconds), isMajor, isMajor ? formatSeconds (seconds, spacing) : juce::String() });
     }
 }
 
@@ -57,13 +58,15 @@ std::vector<timeGrid::Line> getBarLines (const TimelineScale& scale, te::TempoSe
 {
     std::vector<timeGrid::Line> lines;
 
-    const auto toX = [&] (int bar, double beat)
+    const auto toTime = [&] (int bar, double beat)
     {
         te::tempo::BarsAndBeats position;
         position.bars = bar;
         position.beats = te::BeatDuration::fromBeats (beat);
-        return scale.timeToX (sequence.toTime (position));
+        return sequence.toTime (position);
     };
+
+    const auto toX = [&] (int bar, double beat) { return scale.timeToX (toTime (bar, beat)); };
 
     // The spacing is chosen where the view starts. A change of tempo further on only makes
     // the lines there closer together or further apart.
@@ -90,12 +93,13 @@ std::vector<timeGrid::Line> getBarLines (const TimelineScale& scale, te::TempoSe
 
     for (auto bar = barInRange - barInRange % barStep;; bar += barStep)
     {
-        const auto x = toX (bar, 0.0);
+        const auto time = toTime (bar, 0.0);
+        const auto x = scale.timeToX (time);
 
         if (x > range.getEnd())
             return lines;
 
-        lines.push_back ({ juce::roundToInt (x), true, juce::String (bar + 1) + (labelBeats ? ".1" : "") });
+        lines.push_back ({ juce::roundToInt (x), time, true, juce::String (bar + 1) + (labelBeats ? ".1" : "") });
 
         // Far zoomed in, only a small part of the bar is in view.
         const auto numLines = numBeats * divisions;
@@ -103,13 +107,14 @@ std::vector<timeGrid::Line> getBarLines (const TimelineScale& scale, te::TempoSe
 
         for (int i = firstLine; i < numLines; ++i)
         {
-            const auto lineX = toX (bar, (double) i / divisions);
+            const auto lineTime = toTime (bar, (double) i / divisions);
+            const auto lineX = scale.timeToX (lineTime);
 
             if (lineX > range.getEnd())
                 break;
 
             const auto isMajor = labelBeats && i % divisions == 0;
-            lines.push_back ({ juce::roundToInt (lineX), isMajor,
+            lines.push_back ({ juce::roundToInt (lineX), lineTime, isMajor,
                                isMajor ? juce::String (bar + 1) + "." + juce::String (i / divisions + 1) : juce::String() });
         }
     }
@@ -125,4 +130,27 @@ timeGrid::Unit timeGrid::getUnit()
 std::vector<timeGrid::Line> timeGrid::getLines (const TimelineScale& scale, te::TempoSequence& sequence, Unit unit, juce::Range<int> x)
 {
     return unit == Unit::bars ? getBarLines (scale, sequence, x) : getSecondLines (scale, x);
+}
+
+te::TimePosition timeGrid::snap (const TimelineScale& scale, te::TempoSequence& sequence, te::TimePosition time, juce::ModifierKeys modifiers)
+{
+    if (! scale.isSnapping || modifiers.isAltDown())
+        return time;
+
+    // Lines are never further apart than this.
+    constexpr int reach = 200;
+    const auto x = juce::roundToInt (scale.timeToX (time));
+    auto nearest = time;
+    auto distance = std::numeric_limits<double>::max();
+
+    for (const auto& line : getLines (scale, sequence, getUnit(), { x - reach, x + reach }))
+    {
+        if (const auto d = std::abs ((line.time - time).inSeconds()); d < distance)
+        {
+            nearest = line.time;
+            distance = d;
+        }
+    }
+
+    return nearest;
 }

@@ -15,6 +15,17 @@ public:
     /** Where recordings go while the project has not been saved. */
     static juce::File getUnsavedRecordingsFolder (tracktion::Engine&);
 
+    /** Always loads it, but says so first: it can take seconds. */
+    bool shouldLoadPlugin (tracktion::ExternalPlugin&) override;
+
+    /** Whether tracks that are not heard still play to their sends, which costs as much as if they
+        were heard. Returns what it was before. See routing::updateSolo().
+    */
+    static bool keepMutedTracksRunning (tracktion::Engine&, bool);
+
+    bool shouldProcessMutedTracks() override                { return areMutedTracksRunning; }
+    bool shouldProcessAuxSendWhenTrackIsMuted (tracktion::AuxSendPlugin&) override;
+
     juce::File getFileForNewAudioRecording (tracktion::Track&, const juce::String& extension) override;
 
     // Needs the matching check at the start of TrackNestApplication::initialise().
@@ -28,4 +39,5 @@ public:
 
 private:
     juce::File recordingsFolder;
+    bool areMutedTracksRunning = false;
 };

@@ -2,6 +2,8 @@
 
 #include "Routing.h"
 
+#include <algorithm>
+
 namespace te = tracktion;
 
 namespace
@@ -37,7 +39,7 @@ juce::String getLaneID (te::AutomatableParameter& parameter)
     return parameter.getOwnerID().toString() + "/" + parameter.paramID;
 }
 
-juce::StringArray getLaneIDs (te::AudioTrack& track)
+juce::StringArray getLaneIDs (te::Track& track)
 {
     return juce::StringArray::fromLines (track.state[kShownLanes].toString());
 }
@@ -55,6 +57,16 @@ bool automation::isEnabled (const Parameter& parameter)
 bool automation::hasPoints (const Parameter& parameter)
 {
     return parameter.getCurve().getNumPoints() > 0;
+}
+
+bool automation::hasPoints (te::Track& track)
+{
+    auto parameters = getMixerParameters (track);
+
+    for (auto* plugin : track.pluginList)
+        parameters.addArray (plugin->getAutomatableParameters());
+
+    return std::any_of (parameters.begin(), parameters.end(), [] (auto* parameter) { return hasPoints (*parameter); });
 }
 
 bool automation::isControlling (const Parameter& parameter)
@@ -134,18 +146,81 @@ void automation::followCurves (te::Edit& edit)
 }
 
 //==============================================================================
-juce::Array<automation::Parameter*> automation::getMixerParameters (te::AudioTrack& track)
+void automation::setWriteMode (te::Edit& edit, WriteMode mode)
+{
+    const auto trackMode = mode == WriteMode::off ? te::AutomationMode::read
+                         : mode == WriteMode::touch ? te::AutomationMode::touch : te::AutomationMode::latch;
+
+    // Tracktion has one switch for all, and a mode for each track. Neither is something to undo.
+    const auto setMode = [value = juce::VariantConverter<te::AutomationMode>::toVar (trackMode)] (te::Track& track)
+    {
+        track.state.setProperty (te::IDs::automationMode, value, nullptr);
+    };
+
+    for (auto* track : te::getAudioTracks (edit))
+        setMode (*track);
+
+    if (auto* master = edit.getMasterTrack())
+        setMode (*master);
+
+    edit.getAutomationRecordManager().setWritingAutomation (mode != WriteMode::off);
+}
+
+automation::WriteMode automation::getWriteMode (te::Edit& edit)
+{
+    auto* master = isWriting (edit) ? edit.getMasterTrack() : nullptr;
+
+    if (master == nullptr)
+        return WriteMode::off;
+
+    switch (master->automationMode.get())
+    {
+        case te::AutomationMode::touch:     return WriteMode::touch;
+        case te::AutomationMode::latch:
+        case te::AutomationMode::write:     return WriteMode::latch;
+        case te::AutomationMode::read:      break;
+    }
+
+    return WriteMode::off;
+}
+
+//==============================================================================
+juce::Array<te::Track*> automation::getChannels (te::Edit& edit)
+{
+    juce::Array<te::Track*> channels;
+
+    if (auto* master = edit.getMasterTrack())
+        channels.add (master);
+
+    for (auto* track : te::getAudioTracks (edit))
+        channels.add (track);
+
+    return channels;
+}
+
+te::Track* automation::getTrack (Parameter& parameter)
+{
+    if (auto* track = parameter.getTrack())
+        return track;
+
+    return parameter.getEdit().getMasterTrack();
+}
+
+juce::Array<automation::Parameter*> automation::getMixerParameters (te::Track& track)
 {
     juce::Array<Parameter*> parameters;
+    auto* audioTrack = dynamic_cast<te::AudioTrack*> (&track);
+    auto* volume = audioTrack != nullptr ? audioTrack->getVolumePlugin() : track.edit.getMasterVolumePlugin().get();
 
-    if (auto* volume = track.getVolumePlugin())
+    if (volume != nullptr)
     {
         parameters.add (volume->volParam.get());
         parameters.add (volume->panParam.get());
     }
 
-    for (auto* send : routing::getSends (track))
-        parameters.add (send->gain.get());
+    if (audioTrack != nullptr)
+        for (auto* send : routing::getSends (*audioTrack))
+            parameters.add (send->gain.get());
 
     return parameters;
 }
@@ -159,9 +234,14 @@ juce::String automation::getName (Parameter& parameter)
     return parameter.getParameterName();
 }
 
-juce::Array<automation::Parameter*> automation::getShownLanes (te::AudioTrack& track)
+juce::Array<automation::Parameter*> automation::getShownLanes (te::Track& track)
 {
     juce::Array<Parameter*> parameters;
+    auto plugins = track.pluginList.getPlugins();
+
+    // The master's fader is not in its list.
+    if (track.isMasterTrack())
+        plugins.add (track.edit.getMasterVolumePlugin().get());
 
     for (const auto& id : getLaneIDs (track))
     {
@@ -169,7 +249,7 @@ juce::Array<automation::Parameter*> automation::getShownLanes (te::AudioTrack& t
         const auto parameterID = id.fromFirstOccurrenceOf ("/", false, false);
 
         // One that is not found belongs to a removed plugin, which undoing can bring back.
-        for (auto* plugin : track.pluginList)
+        for (auto* plugin : plugins)
             if (plugin->itemID.toString() == pluginID)
                 if (auto parameter = plugin->getAutomatableParameterByID (parameterID))
                     parameters.add (parameter.get());
@@ -178,12 +258,12 @@ juce::Array<automation::Parameter*> automation::getShownLanes (te::AudioTrack& t
     return parameters;
 }
 
-bool automation::isLaneShown (te::AudioTrack& track, Parameter& parameter)
+bool automation::isLaneShown (te::Track& track, Parameter& parameter)
 {
     return getLaneIDs (track).contains (getLaneID (parameter));
 }
 
-void automation::setLaneShown (te::AudioTrack& track, Parameter& parameter, bool shouldBeShown)
+void automation::setLaneShown (te::Track& track, Parameter& parameter, bool shouldBeShown)
 {
     auto ids = getLaneIDs (track);
 

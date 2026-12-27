@@ -11,6 +11,7 @@ namespace icons
     juce::Path record();
     juce::Path loop();
     juce::Path toStart();
+    juce::Path metronome();
 
     // Editing.
     juce::Path undo();
@@ -25,6 +26,7 @@ namespace icons
     juce::Path duplicate();
     juce::Path split();
     juce::Path bin();
+    juce::Path magnet();
 
     // Things.
     juce::Path plug();

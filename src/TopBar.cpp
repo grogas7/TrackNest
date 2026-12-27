@@ -107,7 +107,7 @@ void TopBar::resized()
 {
     auto area = getLocalBounds().withTrimmedBottom (1);
     area.removeFromLeft (6);
-    menuBar.setBounds (area.removeFromLeft (250));
+    menuBar.setBounds (area.removeFromLeft (336));
     area.removeFromLeft (10);
 
     auto buttons = area.removeFromRight (6 * 32 + 26).withTrimmedRight (8).withSizeKeepingCentre (6 * 32 + 18, 26);

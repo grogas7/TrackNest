@@ -14,7 +14,7 @@ endif()
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
-project(TrackNest VERSION 0.1.0 LANGUAGES C CXX)
+project(TrackNest VERSION 0.1.1 LANGUAGES C CXX)
 
 # The About page, the details of the .exe and the installer take these from here. The GPL
 # family of licences wants every copy to say whose it is and where its source code is.
@@ -80,9 +80,12 @@ set(TRACKNEST_SOURCES
     src/Autosave.cpp
     src/Automation.cpp
     src/AutomationLane.cpp
+    src/AutomationMenu.cpp
+    src/BusyNotice.cpp
     src/ChangeTracker.cpp
     src/ChannelStrip.cpp
     src/ClipComponent.cpp
+    src/ClipOverlap.cpp
     src/ColourEditor.cpp
     src/DarkLookAndFeel.cpp
     src/DevicePanel.cpp
@@ -94,6 +97,7 @@ set(TRACKNEST_SOURCES
     src/KeyboardPanel.cpp
     src/LevelMeter.cpp
     src/MainComponent.cpp
+    src/MicrophoneAccess.cpp
     src/MidiInputs.cpp
     src/MissingAudio.cpp
     src/MixerPanel.cpp
@@ -107,6 +111,7 @@ set(TRACKNEST_SOURCES
     src/PluginBrowser.cpp
     src/PluginCatalogue.cpp
     src/PluginChain.cpp
+    src/PluginInput.cpp
     src/PluginPanel.cpp
     src/PluginScanner.cpp
     src/PluginWindow.cpp
@@ -133,6 +138,7 @@ set(TRACKNEST_SOURCES
     src/TrackInputs.cpp
     src/TrackStrip.cpp
     src/TransportBar.cpp
+    src/UnusedRecordings.cpp
     src/Widgets.cpp)
 
 # The tests are part of the debug app, so that JUCE and Tracktion, which take minutes
@@ -143,8 +149,11 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         tests/AudioRecordingTests.cpp
         tests/AutomationTests.cpp
         tests/EditCommandsTests.cpp
+        tests/EditingTests.cpp
         tests/MidiTests.cpp
         tests/MixerTests.cpp
+        tests/MixingTests.cpp
+        tests/PluginProjectTests.cpp
         tests/ProjectTests.cpp
         tests/RoutingTests.cpp
         tests/StressProject.cpp

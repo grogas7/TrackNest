@@ -55,6 +55,29 @@ juce::Path arc (juce::Point<float> centre, float radius, float from, float to)
 } // namespace
 
 //==============================================================================
+juce::Path icons::metronome()
+{
+    // A pyramid with its pendulum swung to the right.
+    auto path = outline (lines ({ { { 0.38f, 0.1f }, { 0.62f, 0.1f }, { 0.84f, 0.9f }, { 0.16f, 0.9f }, { 0.38f, 0.1f } },
+                                  { { 0.22f, 0.68f }, { 0.78f, 0.68f } },
+                                  { { 0.5f, 0.68f }, { 0.86f, 0.22f } } }));
+    path.addEllipse (0.64f, 0.32f, 0.17f, 0.17f);
+    return path;
+}
+
+juce::Path icons::magnet()
+{
+    // A horseshoe with its ends up, where it holds on to things.
+    juce::Path shape;
+    shape.startNewSubPath (0.24f, 0.14f);
+    shape.lineTo (0.24f, 0.52f);
+    shape.addCentredArc (0.5f, 0.52f, 0.26f, 0.32f, 0.0f, juce::MathConstants<float>::pi * 1.5f, juce::MathConstants<float>::halfPi, false);
+    shape.lineTo (0.76f, 0.14f);
+    auto path = outline (shape, 0.19f);
+    path.addPath (outline (lines ({ { { 0.08f, 0.34f }, { 0.4f, 0.34f } }, { { 0.6f, 0.34f }, { 0.92f, 0.34f } } }), 0.05f));
+    return path;
+}
+
 juce::Path icons::play()
 {
     juce::Path path;

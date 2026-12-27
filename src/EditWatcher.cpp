@@ -1,5 +1,7 @@
 #include "EditWatcher.h"
 
+#include "StoredView.h"
+
 namespace te = tracktion;
 
 EditWatcher::EditWatcher (te::Edit& edit, std::function<void()> onChange)
@@ -27,7 +29,7 @@ void EditWatcher::treeChanged (const juce::ValueTree& tree)
 {
     // The transport writes its position to the Edit many times a second.
     if (tree.hasType (te::IDs::TRANSPORT) || tree.hasType (te::IDs::MASTERVOLUME)
-        || tree.hasType (te::IDs::POINT))
+        || tree.hasType (te::IDs::POINT) || tree.hasType (StoredView::kType))
         return;
 
     triggerAsyncUpdate();

@@ -137,23 +137,27 @@ ChannelStrip::ChannelStrip (EditCommands& c, te::AudioTrack& t, std::function<vo
     refresh();
 }
 
+void ChannelStrip::describePlugins (te::Track& track, juce::TextButton& button)
+{
+    const auto plugins = pluginChain::getUserPlugins (track);
+    juce::StringArray names;
+
+    for (auto* plugin : plugins)
+        names.add (plugin->getName() + (plugin->isEnabled() ? "" : " (bypassed)"));
+
+    theme::setTextToken (button, names.isEmpty() ? Token::mutedText : Token::text);
+    button.setButtonText (names.isEmpty() ? "No plugins"
+                                          : names[0] + (names.size() > 1 ? " +" + juce::String (names.size() - 1) : juce::String()));
+    button.setTooltip (names.isEmpty() ? "Add plugins to this track" : names.joinIntoString ("\n"));
+}
+
 void ChannelStrip::refresh()
 {
     name.setText (track->getName(), juce::dontSendNotification);
     muteButton.setToggleState (track->isMuted (false), juce::dontSendNotification);
     soloButton.setToggleState (track->isSolo (false), juce::dontSendNotification);
 
-    const auto plugins = pluginChain::getUserPlugins (*track);
-    juce::StringArray names;
-
-    for (auto* plugin : plugins)
-        names.add (plugin->getName() + (plugin->isEnabled() ? "" : " (bypassed)"));
-
-    theme::setTextToken (pluginsButton, names.isEmpty() ? Token::mutedText : Token::text);
-    pluginsButton.setButtonText (names.isEmpty() ? "No plugins"
-                                                 : names[0] + (names.size() > 1 ? " +" + juce::String (names.size() - 1) : juce::String()));
-    pluginsButton.setTooltip (names.isEmpty() ? "Add plugins to this track" : names.joinIntoString ("\n"));
-
+    describePlugins (*track, pluginsButton);
     audioInput.refresh();
     midiArmButton.setToggleState (midiInputs::isArmed (*track), juce::dontSendNotification);
 
@@ -227,7 +231,7 @@ void ChannelStrip::showOutputMenu()
 
 void ChannelStrip::paint (juce::Graphics& g)
 {
-    const auto isCurrent = commands.getCurrentTrack() == track.get();
+    const auto isCurrent = commands.isCurrent (*track);
     const auto colour = trackColours::get (*track);
     const auto background = isCurrent ? palette::raised().interpolatedWith (palette::selection(), 0.15f) : palette::panel();
 

@@ -474,10 +474,11 @@ bool NoteGrid::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    // These would act on the clip in the timeline, not on the notes being worked on.
-    for (const auto character : { 'c', 'x', 'v', 'd' })
-        if (key == KeyPress (character, ctrl, 0))
-            return true;
+    // Without this, they would act on the clip in the timeline.
+    if (key == KeyPress ('c', ctrl, 0))      { copySelected();          return true; }
+    if (key == KeyPress ('x', ctrl, 0))      { cutSelected();           return true; }
+    if (key == KeyPress ('v', ctrl, 0))      { paste();                 return true; }
+    if (key == KeyPress ('d', ctrl, 0))      { duplicateSelected();     return true; }
 
     if (key == KeyPress ('s'))
         return true;
@@ -587,6 +588,100 @@ void NoteGrid::deleteSelected()
     });
 
     refresh();
+}
+
+//==============================================================================
+std::vector<Clipboard::Note> NoteGrid::copyOfSelection (double& firstStart, double& lastEnd) const
+{
+    std::vector<Clipboard::Note> notes;
+    const auto origin = getOrigin();
+
+    for (auto* note : getSelectedNotes())
+        notes.push_back ({ origin + getBeats (note->getStartBeat()), note->getLengthBeats().inBeats(), note->getNoteNumber(), note->getVelocity() });
+
+    if (notes.empty())
+        return notes;
+
+    firstStart = std::min_element (notes.begin(), notes.end(), [] (const auto& a, const auto& b) { return a.start < b.start; })->start;
+    lastEnd = firstStart;
+
+    for (auto& note : notes)
+    {
+        lastEnd = juce::jmax (lastEnd, note.start + note.length);
+        note.start -= firstStart;
+    }
+
+    return notes;
+}
+
+void NoteGrid::insertNotes (const juce::String& stepName, const std::vector<Clipboard::Note>& notes, double start)
+{
+    juce::Array<juce::ValueTree> added;
+
+    if (std::none_of (notes.begin(), notes.end(), [&] (const auto& note) { return start + note.start < getClipEnd() - 0.0001; }))
+        return;
+
+    commands.perform (stepName, [&]
+    {
+        // Those that would begin after the end of the clip could not be seen or heard.
+        for (const auto& note : notes)
+            if (start + note.start < getClipEnd() - 0.0001)
+                if (auto* newNote = clip->getSequence().addNote (note.pitch, toPosition (start + note.start - getOrigin()), toDuration (note.length),
+                                                                 note.velocity, 0, &commands.getEdit().getUndoManager()))
+                    added.add (newNote->state);
+    });
+
+    setSelected (added);
+}
+
+void NoteGrid::copySelected()
+{
+    double start = 0, end = 0;
+
+    if (auto notes = copyOfSelection (start, end); ! notes.empty())
+        commands.getClipboard().notes = std::move (notes);
+}
+
+void NoteGrid::cutSelected()
+{
+    copySelected();
+    deleteSelected();
+}
+
+void NoteGrid::paste()
+{
+    const auto& notes = commands.getClipboard().notes;
+
+    if (clip == nullptr || notes.empty())
+        return;
+
+    auto& edit = commands.getEdit();
+    auto start = snap (getBeats (edit.tempoSequence.toBeats (edit.getTransport().getPosition())));
+
+    if (start < getClipStart() - 0.0001 || start >= getClipEnd() - 0.0001)
+    {
+        double first = 0;
+        start = getClipStart();
+
+        if (! copyOfSelection (first, start).empty())
+            start = getNextLine (start);
+    }
+
+    insertNotes (notes.size() > 1 ? "Paste notes" : "Paste note", std::vector (notes), start);
+}
+
+void NoteGrid::duplicateSelected()
+{
+    double start = 0, end = 0;
+
+    // The first note of the copy is as far from the grid as the original was.
+    if (const auto notes = copyOfSelection (start, end); ! notes.empty())
+        insertNotes (notes.size() > 1 ? "Duplicate notes" : "Duplicate note", notes, start + getNextLine (end) - snapDown (start));
+}
+
+double NoteGrid::getNextLine (double beat) const
+{
+    return snapBeats > 0 ? std::ceil (beat / snapBeats - 0.0001) * snapBeats : beat;
 }
 
 void NoteGrid::quantise()
