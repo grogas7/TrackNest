@@ -63,7 +63,9 @@ installers.
 ## 4. Try them
 
 This installs the app for you only, checks its files, shortcuts and registry entries, starts it,
-and removes it again. It refuses to run if TrackNest is installed already.
+and removes it again, also when a check fails. If TrackNest is installed for everyone, that
+installation stays as it is. Close the app first: the script refuses to start while it runs, or if
+TrackNest is installed for you only already.
 
 ```
 powershell -ExecutionPolicy Bypass -File installer\check-installer.ps1 -CurrentUser
