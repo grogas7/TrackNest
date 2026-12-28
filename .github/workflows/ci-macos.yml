@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     name: macOS, ${{ matrix.preset }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
 
     strategy:
