@@ -1,3 +1,5 @@
+**What is new** is at the top of the [README](https://github.com/grogas7/TrackNest/blob/v@VERSION@/README.md). To update, close the app and run the installer: it replaces the version you have, and leaves your projects and settings alone.
+
 ## Windows 10 and 11, 64-bit
 
 - **`TrackNest-Setup-@VERSION@.exe`** installs the app, with a Start menu entry and an uninstaller.

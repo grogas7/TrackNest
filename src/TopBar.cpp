@@ -47,13 +47,17 @@ private:
 };
 
 //==============================================================================
-TopBar::TopBar (juce::ApplicationCommandManager& commandManager, juce::MenuBarModel& menus, PlaybackSession& session, ProjectCommands& p)
+TopBar::TopBar (juce::ApplicationCommandManager& commandManager, juce::MenuBarModel& menus, PlaybackSession& session, ProjectCommands& p,
+                UpdateChecker& u)
     : projects (p),
+      updates (u),
       menuBar (&menus),
-      projectTab (std::make_unique<ProjectTab> (session, p))
+      projectTab (std::make_unique<ProjectTab> (session, p)),
+      updateNotice (u)
 {
     addAndMakeVisible (menuBar);
     addAndMakeVisible (*projectTab);
+    addChildComponent (updateNotice);
 
     const auto connect = [&] (IconButton& button, int command)
     {
@@ -72,11 +76,13 @@ TopBar::TopBar (juce::ApplicationCommandManager& commandManager, juce::MenuBarMo
     connect (settingsButton, commandIDs::editSettings);
 
     projects.addChangeListener (this);
+    updates.addChangeListener (this);
     lookAndFeelChanged();
 }
 
 TopBar::~TopBar()
 {
+    updates.removeChangeListener (this);
     projects.removeChangeListener (this);
     menuBar.setModel (nullptr);
 }
@@ -93,6 +99,7 @@ void TopBar::lookAndFeelChanged()
 void TopBar::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     projectTab->refresh();
+    updateNotice.refresh();
     resized();
 }
 
@@ -125,5 +132,16 @@ void TopBar::resized()
         buttons.removeFromLeft (2);
     }
 
-    projectTab->setBounds (area.removeFromLeft (juce::jlimit (0, juce::jmax (0, area.getWidth() - 12), projectTab->getBestWidth())));
+    area.removeFromRight (12);
+
+    // The project's name comes first. In a small window the notice has fewer words.
+    if (updateNotice.isVisible())
+    {
+        const auto hasRoom = area.getWidth() - projectTab->getBestWidth() - 12 >= updateNotice.getBestWidth();
+        updateNotice.setBounds (area.removeFromRight (hasRoom ? updateNotice.getBestWidth() : updateNotice.getSmallestWidth())
+                                    .withSizeKeepingCentre (hasRoom ? updateNotice.getBestWidth() : updateNotice.getSmallestWidth(), 26));
+        area.removeFromRight (12);
+    }
+
+    projectTab->setBounds (area.removeFromLeft (juce::jlimit (0, juce::jmax (0, area.getWidth()), projectTab->getBestWidth())));
 }

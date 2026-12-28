@@ -1,13 +1,13 @@
 # Making a release
 
-A release is a tag such as `v0.1.2`. Pushing one makes GitHub build, test and publish that
+A release is a tag such as `v0.1.3`. Pushing one makes GitHub build, test and publish that
 version. The steps before it are for finding problems while they are still easy to fix.
 
 Run everything in **Developer PowerShell for VS**, from the project's folder.
 
 ## 1. Set the version
 
-In [CMakeLists.txt](../CMakeLists.txt), in the line with `project(TrackNest VERSION 0.1.2 …)`. The
+In [CMakeLists.txt](../CMakeLists.txt), in the line with `project(TrackNest VERSION 0.1.3 …)`. The
 About page, the details of the .exe, the installer and the names of the files all follow from it.
 The copyright is just below.
 
@@ -51,8 +51,8 @@ Both go to `dist`:
 
 | File | Has |
 | --- | --- |
-| `TrackNest-Setup-0.1.2.exe` | The installer, from [installer/tracknest.iss](../installer/tracknest.iss) |
-| `TrackNest-0.1.2-Windows-portable.zip` | `TrackNest.exe`, `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` |
+| `TrackNest-Setup-0.1.3.exe` | The installer, from [installer/tracknest.iss](../installer/tracknest.iss) |
+| `TrackNest-0.1.3-Windows-portable.zip` | `TrackNest.exe`, `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` |
 
 There are no DLLs to go with the app: Visual C++'s runtime is inside the .exe.
 
@@ -85,6 +85,17 @@ tab and the log then show the audio load and the dropouts.
 .\build\release\TrackNest_artefacts\Release\TrackNest.exe "$env:TEMP\Stress\Stress.tracktionedit"
 ```
 
+To see the notice that there is a newer version, let the app read a made-up answer from a file. The first
+option keeps your own settings out of it:
+
+```
+Set-Content "$env:TEMP\newer.json" '{ "tag_name": "v9.9.9", "html_url": "https://github.com/grogas7/TrackNest/releases/latest" }'
+.\build\release\TrackNest_artefacts\Release\TrackNest.exe "--data-folder=$env:TEMP\TrackNest updates" "--update-source=$env:TEMP\newer.json"
+```
+
+It asks once a day only, so use **Check now** under File > Settings > General after changing the file, or
+delete the folder.
+
 ## 5. Push the tag
 
 Push the commit first, and wait for **CI** to pass. It makes the packages too, and keeps them for
@@ -92,8 +103,8 @@ two weeks: open the run on GitHub and look under Artifacts. The tag has to match
 CMakeLists.txt, or the release stops before it builds anything. Then:
 
 ```
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.1.3
+git push origin v0.1.3
 ```
 
 ## What GitHub does
@@ -109,11 +120,15 @@ macOS is separate because GitHub does not always have a Mac to build on. If none
 calls that run failed after a while. The one for Windows is not affected. To try again, open
 **Actions > Release for macOS > Run workflow** and choose the tag instead of the branch.
 
+Once the release is there, everyone who has the app is told about it within a day of starting it: it asks
+GitHub for the latest release, and compares its tag with its own version. GitHub leaves out drafts, and
+releases that are marked as a pre-release.
+
 If the Release workflow stops before it publishes, fix the problem, delete the tag and push it again:
 
 ```
-git push --delete origin v0.1.2
-git tag -d v0.1.2
+git push --delete origin v0.1.3
+git tag -d v0.1.3
 ```
 
 ## The licences

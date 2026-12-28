@@ -1,6 +1,6 @@
 name: Release
 
-# For a tag such as v0.1.2: builds and tests that version, and publishes it on GitHub with the
+# For a tag such as v0.1.3: builds and tests that version, and publishes it on GitHub with the
 # installer and the portable ZIP. docs/RELEASING.md has the steps before that.
 on:
   push:

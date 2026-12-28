@@ -334,6 +334,28 @@ To try by hand, stopped and again while playing:
    the mouse is a hand, and nothing is selected, moved or added.
 6. Ctrl+wheel and Shift+wheel, also in the middle of a drag.
 
+## M7.3 — Newer versions
+
+Status: done on Windows (2026-12-28) as version 0.1.3. macOS is not verified.
+
+- **The app asks GitHub for the latest release** when it starts, at most once a day, and shows a notice in the
+  top bar if there is a newer one. A thread of its own does the waiting. Without a network, nothing happens
+  but a line in the log, and the next start tries again.
+- **A dismissed version is not mentioned again.** The next one is.
+- **File > Settings > General** has a switch for it, a button to check now, and how the last check went.
+- It opens the page of the release in the browser. It does not download or install anything, which would need a
+  signed installer to be safe.
+
+To try by hand, with the made-up answer from [RELEASING.md](RELEASING.md) where a newer version is needed:
+
+1. **No network:** disconnect, and start the app with an empty data folder. It starts as fast as ever, and there is
+   no notice. Check now says that GitHub could not be reached. The log has one line for each check.
+2. **Up to date:** connect again, and press Check now. It says that this is the latest version. No notice.
+3. **Newer:** the notice is there soon after the window. Download opens the browser. Dismiss hides it, also after
+   the next start. The settings still offer it.
+4. **While playing:** press Check now. The sound goes on without a gap.
+5. **Switched off:** start the app. There is no notice, and no new line about it in the log.
+
 ## Later
 
 - Sign the installer, and sign and notarize the app for macOS. Both need certificates.

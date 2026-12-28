@@ -14,7 +14,7 @@ endif()
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
-project(TrackNest VERSION 0.1.2 LANGUAGES C CXX)
+project(TrackNest VERSION 0.1.3 LANGUAGES C CXX)
 
 # The About page, the details of the .exe and the installer take these from here. The GPL
 # family of licences wants every copy to say whose it is and where its source code is.
@@ -74,6 +74,7 @@ set(TRACKNEST_SOURCES
     src/AboutPanel.cpp
     src/ActionsPanel.cpp
     src/AppLogo.cpp
+    src/AppRelease.cpp
     src/AudioDeviceSettings.cpp
     src/AudioInputControl.cpp
     src/AudioInputs.cpp
@@ -119,6 +120,7 @@ set(TRACKNEST_SOURCES
     src/ProjectCommands.cpp
     src/ProjectFile.cpp
     src/Recorder.cpp
+    src/ReleaseRequest.cpp
     src/Routing.cpp
     src/SendList.cpp
     src/SettingsPage.cpp
@@ -139,6 +141,8 @@ set(TRACKNEST_SOURCES
     src/TrackStrip.cpp
     src/TransportBar.cpp
     src/UnusedRecordings.cpp
+    src/UpdateChecker.cpp
+    src/UpdateNotice.cpp
     src/Widgets.cpp)
 
 # The tests are part of the debug app, so that JUCE and Tracktion, which take minutes
@@ -160,7 +164,8 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         tests/StressTests.cpp
         tests/TestRunner.cpp
         tests/TimelineMouseTests.cpp
-        tests/TimelineScrollTests.cpp)
+        tests/TimelineScrollTests.cpp
+        tests/UpdateTests.cpp)
     target_compile_definitions(TrackNest PRIVATE TRACKNEST_INCLUDE_TESTS=1)
     add_test(NAME UnitTests COMMAND TrackNest --run-tests)
 endif()
@@ -175,7 +180,7 @@ target_compile_definitions(TrackNest PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)
 
-set_source_files_properties(src/AboutPanel.cpp PROPERTIES COMPILE_DEFINITIONS
+set_source_files_properties(src/AboutPanel.cpp src/UpdateChecker.cpp PROPERTIES COMPILE_DEFINITIONS
     "TRACKNEST_COPYRIGHT=\"${TRACKNEST_COPYRIGHT}\";TRACKNEST_SOURCE_URL=\"${TRACKNEST_SOURCE_URL}\"")
 
 target_link_libraries(TrackNest PRIVATE

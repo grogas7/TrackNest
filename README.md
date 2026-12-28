@@ -3,11 +3,19 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Version 0.1.2: milestones 0 to 7.2 are done on Windows.** Arrange audio and MIDI on several tracks,
+**Version 0.1.3: milestones 0 to 7.3 are done on Windows.** Arrange audio and MIDI on several tracks,
 with VST3 plugins on each, and mix them with sends, return tracks and automation. Audio and MIDI can be
 recorded, and MIDI edited in a piano roll. Projects can be saved and opened again. The look
 of the app can be changed, down to single colours. [docs/ROADMAP.md](docs/ROADMAP.md) has what
 was done when, and [Known issues](#known-issues) what is missing.
+
+## What is new in 0.1.3
+
+- **The app says when there is a newer version.** It asks GitHub in the background when it starts, so
+  nothing has to wait for the answer.
+- **The notice is in the top bar**, with buttons to open the download page and to dismiss that version.
+- **File > Settings > General** has a switch for it, a button to check now, and when it last checked.
+- **It asks at most once a day.** Without a network nothing happens, and the next start tries again.
 
 ## What is new in 0.1.2
 
@@ -30,9 +38,16 @@ The [Releases](https://github.com/grogas7/TrackNest/releases) page has the downl
 then Run anyway. On macOS, try to open the app once, then allow it under System Settings >
 Privacy & Security.
 
-**If you have an earlier version**, close the app and run the 0.1.2 installer, which replaces it. There is
+**If you have an earlier version**, close the app and run the 0.1.3 installer, which replaces it. There is
 no need to uninstall first. Projects saved with 0.1.0 open with their plugins: those only seemed to be
 gone, as the app did not open the project again when it started.
+
+**The app says when there is a newer version.** When it starts, at most once a day, it asks GitHub for the
+latest release, and shows a notice at the top of the window if you do not have it. **Download** opens its page
+in your browser, and nothing is downloaded or installed by itself. **Dismiss** hides the notice until the version
+after that. GitHub is told which version of TrackNest is asking, and sees your network address, as with
+every page you visit. Nothing about you, your computer or your projects is sent. File > Settings > General
+has a switch for it, and a button to check at any time.
 
 Uninstalling leaves your projects, recordings and settings alone. They are in the folders
 [listed below](#settings-and-files-the-app-keeps), also with the portable version.
@@ -241,7 +256,7 @@ it with `--data-folder=` and the full path of a folder.
 
 | File | Has |
 | --- | --- |
-| `Preferences.xml` | The settings above, the appearance, the window, favourite plugins and recent projects |
+| `Preferences.xml` | The settings above, the appearance, the window, favourite plugins, recent projects, and what the last check for a newer version found |
 | `Settings.xml` | Tracktion's settings: the audio device, inputs, and plugins found |
 | `Autosave` | The backup of unsaved changes, and the last one you chose not to recover |
 | `Recordings` | Audio recorded in projects that were not saved yet |

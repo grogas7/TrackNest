@@ -32,7 +32,7 @@ class MainComponent final : public juce::Component,
                             private juce::Timer
 {
 public:
-    MainComponent (PlaybackSession&, ProjectCommands&, Preferences&, ThemeManager&, const Workspace&);
+    MainComponent (PlaybackSession&, ProjectCommands&, Preferences&, ThemeManager&, UpdateChecker&, const Workspace&);
     ~MainComponent() override;
 
     /** Which panels are open and their sizes, but not the window. */
@@ -89,6 +89,7 @@ private:
     ProjectCommands& projects;
     Preferences& preferences;
     ThemeManager& themes;
+    UpdateChecker& updates;
     EditCommands& commands;
     juce::ApplicationCommandManager commandManager;
 

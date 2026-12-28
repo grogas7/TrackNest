@@ -11,6 +11,11 @@ constexpr auto kProjectFolder = "projectFolder";
 constexpr auto kAutosaveMinutes = "autosaveMinutes";
 constexpr auto kSnapToGrid = "snapToGrid";
 constexpr auto kInterfaceScale = "interfaceScale";
+constexpr auto kChecksForUpdates = "checkForUpdates";
+constexpr auto kLastUpdateCheck = "lastUpdateCheck";
+constexpr auto kLatestVersion = "latestVersion";
+constexpr auto kLatestVersionPage = "latestVersionPage";
+constexpr auto kDismissedUpdate = "dismissedUpdate";
 constexpr auto kFavouritePlugins = "favouritePlugins";
 constexpr auto kWorkspace = "workspace";
 constexpr auto kColourPreset = "colourPreset";
@@ -178,6 +183,27 @@ void Preferences::setInterfaceScale (double scale)
 {
     set (kInterfaceScale, scale);
 }
+
+//==============================================================================
+bool Preferences::getChecksForUpdates()                 { return getFile().getBoolValue (kChecksForUpdates, true); }
+void Preferences::setChecksForUpdates (bool should)     { set (kChecksForUpdates, should); }
+
+Preferences::LatestRelease Preferences::getLatestRelease()
+{
+    return { juce::Time (getFile().getValue (kLastUpdateCheck).getLargeIntValue()),
+             getFile().getValue (kLatestVersion),
+             getFile().getValue (kLatestVersionPage) };
+}
+
+void Preferences::setLatestRelease (const LatestRelease& release)
+{
+    set (kLastUpdateCheck, release.checked.toMilliseconds());
+    set (kLatestVersion, release.version);
+    set (kLatestVersionPage, release.page);
+}
+
+juce::String Preferences::getDismissedUpdate()                          { return getFile().getValue (kDismissedUpdate); }
+void Preferences::setDismissedUpdate (const juce::String& version)      { set (kDismissedUpdate, version); }
 
 //==============================================================================
 Appearance Preferences::getAppearance()

@@ -15,11 +15,13 @@ constexpr double kAnimationMs = 140.0;
 
 } // namespace
 
-MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, ThemeManager& t, const Workspace& workspace)
+MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, ThemeManager& t, UpdateChecker& u,
+                              const Workspace& workspace)
     : session (s),
       projects (p),
       preferences (prefs),
       themes (t),
+      updates (u),
       commands (s.getCommands()),
       transportBar (commands, [this] { session.togglePlayback(); }, [this] { toggleRecording(); }),
       timeline (commands),
@@ -38,7 +40,7 @@ MainComponent::MainComponent (PlaybackSession& s, ProjectCommands& p, Preference
     commandManager.setFirstCommandTarget (this);
 
     setApplicationCommandManagerToWatch (&commandManager);
-    topBar = std::make_unique<TopBar> (commandManager, static_cast<juce::MenuBarModel&> (*this), session, projects);
+    topBar = std::make_unique<TopBar> (commandManager, static_cast<juce::MenuBarModel&> (*this), session, projects, updates);
     addAndMakeVisible (*topBar);
     addAndMakeVisible (transportBar);
 
@@ -583,7 +585,7 @@ std::vector<Shortcut> MainComponent::getShortcutList()
 
 void MainComponent::showSettings()
 {
-    settingsWindow = widgets::showDialog ("Settings", std::make_unique<SettingsPanel> (themes, preferences, session, getShortcutList()), this, true);
+    settingsWindow = widgets::showDialog ("Settings", std::make_unique<SettingsPanel> (themes, preferences, session, updates, getShortcutList()), this, true);
 }
 
 //==============================================================================

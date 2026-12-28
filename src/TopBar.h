@@ -2,13 +2,16 @@
 
 #include "Icons.h"
 #include "ProjectCommands.h"
+#include "UpdateNotice.h"
 
-/** The menus, the name of the open project, and buttons to show and hide the panels. */
+/** The menus, the name of the open project, buttons to show and hide the panels, and now and then
+    a notice that there is a newer version of the app.
+*/
 class TopBar final : public juce::Component,
                      private juce::ChangeListener
 {
 public:
-    TopBar (juce::ApplicationCommandManager&, juce::MenuBarModel&, PlaybackSession&, ProjectCommands&);
+    TopBar (juce::ApplicationCommandManager&, juce::MenuBarModel&, PlaybackSession&, ProjectCommands&, UpdateChecker&);
     ~TopBar() override;
 
     void paint (juce::Graphics&) override;
@@ -22,8 +25,10 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     ProjectCommands& projects;
+    UpdateChecker& updates;
     juce::MenuBarComponent menuBar;
     std::unique_ptr<ProjectTab> projectTab;
+    UpdateNotice updateNotice;
 
     IconButton actionsButton { "Actions panel", icons::leftPanel(), IconButton::Style::flat },
                mixerButton { "Mixer", icons::mixer(), IconButton::Style::flat },

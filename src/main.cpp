@@ -6,6 +6,7 @@
 #include "ProjectCommands.h"
 #include "ProjectFile.h"
 #include "ThemeManager.h"
+#include "UpdateChecker.h"
 
 #if TRACKNEST_INCLUDE_TESTS
  #include "../tests/StressProject.h"
@@ -24,12 +25,13 @@ class MainWindow final : public juce::DocumentWindow,
                          private juce::ChangeListener
 {
 public:
-    MainWindow (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, ThemeManager& t)
+    MainWindow (PlaybackSession& s, ProjectCommands& p, Preferences& prefs, ThemeManager& t, UpdateChecker& u)
         : DocumentWindow (JUCE_APPLICATION_NAME_STRING, palette::canvas(), DocumentWindow::allButtons),
           session (s),
           projects (p),
           preferences (prefs),
           themes (t),
+          updates (u),
           workspace (prefs.getWorkspace())
     {
         applyInterfaceScale();
@@ -79,7 +81,7 @@ public:
 private:
     void createContent (bool shouldSetWindowSize)
     {
-        auto content = std::make_unique<MainComponent> (session, projects, preferences, themes, workspace);
+        auto content = std::make_unique<MainComponent> (session, projects, preferences, themes, updates, workspace);
 
         // On the window rather than the content, so they work wherever the focus is.
         addKeyListener (content->getShortcuts());
@@ -137,6 +139,7 @@ private:
     ProjectCommands& projects;
     Preferences& preferences;
     ThemeManager& themes;
+    UpdateChecker& updates;
     Workspace workspace;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
@@ -202,11 +205,16 @@ public:
         themes = std::make_unique<ThemeManager> (*preferences, lookAndFeel);
         session = std::make_unique<PlaybackSession> (*preferences, folder);
         projects = std::make_unique<ProjectCommands> (*session, *preferences, folder.getChildFile ("Autosave"));
-        mainWindow = std::make_unique<MainWindow> (*session, *projects, *preferences, *themes);
+        updates = std::make_unique<UpdateChecker> (*preferences, getUpdateSource (commandLine));
+        mainWindow = std::make_unique<MainWindow> (*session, *projects, *preferences, *themes, *updates);
 
         // Once the window is there to show questions and progress in.
         juce::MessageManager::callAsync ([this, commandLine]
         {
+            // Before the project, which can take seconds to open. This does not wait for its answer.
+            if (updates != nullptr)
+                updates->checkAtStart();
+
             if (projects != nullptr)
                 projects->offerRecovery ([this, commandLine]
                 {
@@ -244,6 +252,7 @@ public:
     void shutdown() override
     {
         mainWindow.reset();
+        updates.reset();
         projects.reset();
         session.reset();
         themes.reset();
@@ -261,14 +270,30 @@ private:
     */
     static constexpr auto kDataFolderOption = "--data-folder=";
 
-    static juce::File getDataFolder (const juce::String& commandLine)
+    /** Looks for a newer version somewhere else than on GitHub: at a web address, or in a file with
+        the same content. That shows what the app does with an answer that GitHub does not give now.
+    */
+    static constexpr auto kUpdateSourceOption = "--update-source=";
+
+    static juce::String getOption (const juce::String& commandLine, const char* option)
     {
         for (const auto& argument : juce::StringArray::fromTokens (commandLine, true))
-            if (const auto path = argument.unquoted().fromFirstOccurrenceOf (kDataFolderOption, false, false).unquoted();
-                juce::File::isAbsolutePath (path))
-                return juce::File (path);
+            if (const auto value = argument.unquoted().fromFirstOccurrenceOf (option, false, false).unquoted(); value.isNotEmpty())
+                return value;
 
         return {};
+    }
+
+    static juce::File getDataFolder (const juce::String& commandLine)
+    {
+        const auto path = getOption (commandLine, kDataFolderOption);
+        return juce::File::isAbsolutePath (path) ? juce::File (path) : juce::File();
+    }
+
+    static juce::URL getUpdateSource (const juce::String& commandLine)
+    {
+        const auto address = getOption (commandLine, kUpdateSourceOption);
+        return juce::File::isAbsolutePath (address) ? juce::URL (juce::File (address)) : juce::URL (address);
     }
 
     /** False if there is no project in it. */
@@ -278,7 +303,7 @@ private:
         auto rest = commandLine;
 
         for (const auto& argument : juce::StringArray::fromTokens (commandLine, true))
-            if (argument.contains (kDataFolderOption))
+            if (argument.contains (kDataFolderOption) || argument.contains (kUpdateSourceOption))
                 rest = rest.replace (argument, {});
 
         const auto path = rest.trim().unquoted();
@@ -296,6 +321,7 @@ private:
     std::unique_ptr<ThemeManager> themes;
     std::unique_ptr<PlaybackSession> session;
     std::unique_ptr<ProjectCommands> projects;
+    std::unique_ptr<UpdateChecker> updates;
     std::unique_ptr<MainWindow> mainWindow;
 };
 

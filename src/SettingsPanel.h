@@ -10,7 +10,7 @@ class SettingsPanel final : public juce::Component
 public:
     static constexpr int kWidth = 860, kHeight = 660;
 
-    SettingsPanel (ThemeManager&, Preferences&, PlaybackSession&, std::vector<Shortcut>);
+    SettingsPanel (ThemeManager&, Preferences&, PlaybackSession&, UpdateChecker&, std::vector<Shortcut>);
 
     void paint (juce::Graphics&) override;
     void resized() override;

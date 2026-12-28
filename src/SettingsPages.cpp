@@ -472,7 +472,81 @@ void FilesPage::cleanUpRecordings()
 }
 
 //==============================================================================
-GeneralPage::GeneralPage (Preferences& preferences)
+class GeneralPage::UpdateStatus final : public juce::Component,
+                                        private juce::ChangeListener
+{
+public:
+    static constexpr int kHeight = metrics::controlHeight + 4 + 20;
+
+    explicit UpdateStatus (UpdateChecker& u)
+        : updates (u)
+    {
+        checkButton.onClick = [this] { updates.check(); };
+        downloadButton.onClick = [this] { updates.openDownloadPage(); };
+        theme::setTextToken (downloadButton, Token::accent);
+        widgets::style (status, fonts::body(), Token::text);
+        widgets::style (lastCheck, fonts::caption(), Token::secondaryText);
+        status.setMinimumHorizontalScale (0.8f);
+
+        addAndMakeVisible (checkButton);
+        addAndMakeVisible (status);
+        addAndMakeVisible (lastCheck);
+        addChildComponent (downloadButton);
+
+        updates.addChangeListener (this);
+        refresh();
+    }
+
+    ~UpdateStatus() override        { updates.removeChangeListener (this); }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        lastCheck.setBounds (area.removeFromBottom (20));
+        area = area.removeFromTop (metrics::controlHeight);
+        checkButton.setBounds (area.removeFromLeft (100));
+        area.removeFromLeft (metrics::gap);
+
+        if (downloadButton.isVisible())
+        {
+            downloadButton.setBounds (area.removeFromRight (90));
+            area.removeFromRight (metrics::gap);
+        }
+
+        status.setBounds (area);
+    }
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override     { refresh(); }
+
+    void refresh()
+    {
+        const auto update = updates.getUpdate();
+        const auto checked = updates.getLastCheck();
+        const auto hasChecked = checked.toMilliseconds() > 0;
+
+        const auto text = updates.isChecking()               ? juce::String ("Checking...")
+                        : updates.getProblem().isNotEmpty()  ? updates.getProblem()
+                        : update.has_value()                 ? "Version " + update->version + " is available"
+                        : hasChecked                         ? juce::String ("This is the latest version")
+                                                             : juce::String();
+        status.setText (text, juce::dontSendNotification);
+        status.setTooltip (text);
+        lastCheck.setText ("You have " + updates.getCurrentVersion() + ". Last checked: "
+                               + (hasChecked ? checked.toString (true, true, false, true) : juce::String ("never")),
+                           juce::dontSendNotification);
+
+        checkButton.setEnabled (! updates.isChecking());
+        downloadButton.setVisible (update.has_value() && ! updates.isChecking());
+        resized();
+    }
+
+    UpdateChecker& updates;
+    juce::TextButton checkButton { "Check now" }, downloadButton { "Download" };
+    juce::Label status, lastCheck;
+};
+
+GeneralPage::GeneralPage (Preferences& preferences, UpdateChecker& updates)
 {
     juce::StringArray choices;
     auto chosen = 0;
@@ -500,6 +574,13 @@ GeneralPage::GeneralPage (Preferences& preferences)
         preferences.setAutosaveMinutes (juce::isPositiveAndBelow (index, juce::numElementsInArray (kAutosaveMinutes)) ? kAutosaveMinutes[index] : 0);
     });
     addNote ("To recover from after a crash. Your project file only changes when you save.");
+
+    addSection ("Updates");
+    addSwitch ("Check for updates", "Says so at the top of the window when there is a newer version", updates.isEnabled(),
+               [&updates] (bool isOn) { updates.setEnabled (isOn); });
+    addNote ("When the app starts, at most once a day. It asks GitHub for the latest release, and only says which version is asking. "
+             "Nothing about you or your projects is sent.");
+    addRow ("Newer version", std::make_unique<UpdateStatus> (updates), 0, UpdateStatus::kHeight);
 
     addSection ("About " JUCE_APPLICATION_NAME_STRING);
     addWide (std::make_unique<AboutPanel>(), AboutPanel::kHeight);

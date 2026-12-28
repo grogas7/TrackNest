@@ -60,6 +60,25 @@ public:
     void setInterfaceScale (double);
 
     //==============================================================================
+    /** Whether to find out about newer versions when the app starts. UpdateChecker does it. */
+    bool getChecksForUpdates();
+    void setChecksForUpdates (bool);
+
+    /** The latest version there was at the last check that got an answer. */
+    struct LatestRelease
+    {
+        juce::Time checked;
+        juce::String version, page;
+    };
+
+    LatestRelease getLatestRelease();
+    void setLatestRelease (const LatestRelease&);
+
+    /** The version that the user does not want to be told about again. */
+    juce::String getDismissedUpdate();
+    void setDismissedUpdate (const juce::String& version);
+
+    //==============================================================================
     /** Use ThemeManager to change this, so that it takes effect. */
     Appearance getAppearance();
     void setAppearance (const Appearance&);

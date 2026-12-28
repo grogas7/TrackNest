@@ -3,6 +3,7 @@
 #include "PlaybackSession.h"
 #include "SettingsPage.h"
 #include "ThemeManager.h"
+#include "UpdateChecker.h"
 
 /** How the app looks. Everything applies at once. */
 class AppearancePage final : public SettingsPage,
@@ -75,5 +76,9 @@ private:
 class GeneralPage final : public SettingsPage
 {
 public:
-    explicit GeneralPage (Preferences&);
+    GeneralPage (Preferences&, UpdateChecker&);
+
+private:
+    /** Looks for a newer version, and says how that went. */
+    class UpdateStatus;
 };

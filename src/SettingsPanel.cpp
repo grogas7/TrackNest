@@ -7,7 +7,8 @@ constexpr int kSidebarWidth = 190;
 
 } // namespace
 
-SettingsPanel::SettingsPanel (ThemeManager& themes, Preferences& preferences, PlaybackSession& session, std::vector<Shortcut> shortcuts)
+SettingsPanel::SettingsPanel (ThemeManager& themes, Preferences& preferences, PlaybackSession& session, UpdateChecker& updates,
+                              std::vector<Shortcut> shortcuts)
 {
     const auto add = [this] (const juce::String& name, juce::Path icon, const juce::String& about,
                              std::function<std::unique_ptr<SettingsPage>()> create)
@@ -28,8 +29,8 @@ SettingsPanel::SettingsPanel (ThemeManager& themes, Preferences& preferences, Pl
          [shortcuts = std::move (shortcuts)] { return std::make_unique<ShortcutsPage> (shortcuts); });
     add ("File Locations", icons::folder(), "Where projects, recordings and the app's own files are.",
          [&preferences, &session] { return std::make_unique<FilesPage> (preferences, session); });
-    add ("General", icons::settings(), "What the app starts with, backups, and what this version is.",
-         [&preferences] { return std::make_unique<GeneralPage> (preferences); });
+    add ("General", icons::settings(), "What the app starts with, backups, updates, and what this version is.",
+         [&preferences, &updates] { return std::make_unique<GeneralPage> (preferences, updates); });
 
     widgets::style (description, fonts::caption(), Token::secondaryText);
     description.setJustificationType (juce::Justification::bottomLeft);
