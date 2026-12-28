@@ -3,11 +3,21 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Version 0.1.4: milestones 0 to 7.4 are done on Windows.** Arrange audio and MIDI on several tracks,
+**Version 0.1.5: milestones 0 to 7.5 are done on Windows.** Arrange audio and MIDI on several tracks,
 with VST3 plugins on each, and mix them with sends, return tracks and automation. Audio and MIDI can be
 recorded, and MIDI edited in a piano roll. Projects can be saved and opened again. The look
 of the app can be changed, down to single colours. [docs/ROADMAP.md](docs/ROADMAP.md) has what
 was done when, and [Known issues](#known-issues) what is missing.
+
+## What is new in 0.1.5
+
+- **The app builds for macOS again**, and releases get their ZIP for it again. Versions 0.1.2 to 0.1.4 have
+  none, as their builds or tests failed there. The tests for the timeline, updates and audio devices now
+  pass on macOS as well.
+- **The code compiles without warnings on both systems**, with Clang as well as Visual C++.
+- **A new entry in the [known issues](#known-issues):** closing the app while it scans plugins can leave a
+  process behind.
+- On Windows the app works as it did in 0.1.4.
 
 ## What is new in 0.1.4
 
@@ -42,13 +52,13 @@ The [Releases](https://github.com/grogas7/TrackNest/releases) page has the downl
   entry and, if you like, a desktop icon. It can also add itself to what Explorer offers for
   opening your projects. The portable ZIP only has to be unpacked.
 - **macOS 13 and later:** a ZIP with the app, for Macs with Apple and Intel processors. It is
-  there when GitHub had a Mac to build it on. Nobody has used it on a Mac yet.
+  there when the build on GitHub succeeded. Nobody has used it on a Mac yet.
 
 **The files are not signed yet.** Windows may say that it protected your PC: choose More info,
-then Run anyway. On macOS, try to open the app once, then allow it under System Settings >
+then Run anyway. On macOS, try to open the app once, then choose Open Anyway under System Settings >
 Privacy & Security.
 
-**If you have an earlier version**, close the app and run the 0.1.4 installer, which replaces it. There is
+**If you have an earlier version**, close the app and run the 0.1.5 installer, which replaces it. There is
 no need to uninstall first. Projects saved with 0.1.0 open with their plugins: those only seemed to be
 gone, as the app did not open the project again when it started.
 
@@ -328,7 +338,7 @@ round trip that the app shows.
   and they pass. Audio devices, plugins and how it looks are not verified. The code also suggests
   that Tracktion gives the app's main thread real-time priority on macOS, which would have to be
   checked.
-- **CI for macOS is best effort.** When GitHub has no Mac free, that run fails and a release goes
+- **CI for macOS is best effort.** When GitHub has no Mac free, or the build fails there, a release goes
   without its ZIP for macOS. The one for Windows does not depend on it.
 - **The Windows installer and app are not signed**, as that needs a certificate. SmartScreen warns
   before it runs them, and Windows names no publisher when it asks for an administrator. The

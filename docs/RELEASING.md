@@ -1,13 +1,13 @@
 # Making a release
 
-A release is a tag such as `v0.1.4`. Pushing one makes GitHub build, test and publish that
+A release is a tag such as `v0.1.5`. Pushing one makes GitHub build, test and publish that
 version. The steps before it are for finding problems while they are still easy to fix.
 
 Run everything in **Developer PowerShell for VS**, from the project's folder.
 
 ## 1. Set the version
 
-In [CMakeLists.txt](../CMakeLists.txt), in the line with `project(TrackNest VERSION 0.1.4 …)`. The
+In [CMakeLists.txt](../CMakeLists.txt), in the line with `project(TrackNest VERSION 0.1.5 …)`. The
 About page, the details of the .exe, the installer and the names of the files all follow from it.
 The copyright is just below.
 
@@ -51,8 +51,8 @@ Both go to `dist`:
 
 | File | Has |
 | --- | --- |
-| `TrackNest-Setup-0.1.4.exe` | The installer, from [installer/tracknest.iss](../installer/tracknest.iss) |
-| `TrackNest-0.1.4-Windows-portable.zip` | `TrackNest.exe`, `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` |
+| `TrackNest-Setup-0.1.5.exe` | The installer, from [installer/tracknest.iss](../installer/tracknest.iss) |
+| `TrackNest-0.1.5-Windows-portable.zip` | `TrackNest.exe`, `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` |
 
 There are no DLLs to go with the app: Visual C++'s runtime is inside the .exe.
 
@@ -99,12 +99,13 @@ delete the folder.
 ## 5. Push the tag
 
 Push the commit first, and wait for **CI** to pass. It makes the packages too, and keeps them for
-two weeks: open the run on GitHub and look under Artifacts. The tag has to match the version in
+two weeks: open the run on GitHub and look under Artifacts. Wait for **CI for macOS** as well: if it fails,
+the release will have no ZIP for macOS, and only a new version can bring one. The tag has to match the version in
 CMakeLists.txt, or the release stops before it builds anything. Then:
 
 ```
-git tag v0.1.4
-git push origin v0.1.4
+git tag v0.1.5
+git push origin v0.1.5
 ```
 
 ## What GitHub does
@@ -127,8 +128,8 @@ releases that are marked as a pre-release.
 If the Release workflow stops before it publishes, fix the problem, delete the tag and push it again:
 
 ```
-git push --delete origin v0.1.4
-git tag -d v0.1.4
+git push --delete origin v0.1.5
+git tag -d v0.1.5
 ```
 
 ## The licences

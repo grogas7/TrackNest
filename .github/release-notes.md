@@ -1,4 +1,4 @@
-**What is new** is at the top of the [README](https://github.com/grogas7/TrackNest/blob/v@VERSION@/README.md). To update, close the app and run the installer: it replaces the version you have, and leaves your projects and settings alone.
+**What is new** is at the top of the [README](https://github.com/grogas7/TrackNest/blob/v@VERSION@/README.md). To update on Windows, close the app and run the installer: it replaces the version you have, and leaves your projects and settings alone.
 
 ## Windows 10 and 11, 64-bit
 
@@ -9,7 +9,9 @@ The files are not signed yet, so Windows may say that it protected your PC. Choo
 
 ## macOS 13 and later
 
-**`TrackNest-@VERSION@-macOS.zip`** is added here once it is built, which can take a while. If it is missing, GitHub had no Mac free to build it on. It is built and tested automatically, but nobody has used it on a Mac yet, and it is not notarized. After the first attempt to open it, allow it under System Settings > Privacy & Security.
+**`TrackNest-@VERSION@-macOS.zip`** has the app for Macs with Apple and Intel processors. It is added here once it is built, which can take a while. If it is missing, GitHub had no Mac free, or the build for macOS failed. It is built and tested automatically, but nobody has used it on a Mac yet.
+
+The app is not signed with a developer certificate and not notarized, so macOS (Gatekeeper) blocks it at first. Try to open it once, then choose **Open Anyway** under System Settings > Privacy & Security.
 
 ## Source code
 

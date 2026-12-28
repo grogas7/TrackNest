@@ -76,6 +76,9 @@ jobs:
           codesign --verify --strict --verbose "$app"
           test -s "$app/Contents/Resources/AppIcon.icns"
           lipo "$app/Contents/MacOS/TrackNest" -verify_arch arm64 x86_64
+          # The licences ask for their texts to go along with the app.
+          test -s unpacked/*/LICENSE.txt
+          test -s unpacked/*/THIRD-PARTY-NOTICES.txt
 
       - name: Keep the ZIP
         if: matrix.preset == 'release'

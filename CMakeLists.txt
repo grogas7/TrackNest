@@ -14,7 +14,7 @@ endif()
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
-project(TrackNest VERSION 0.1.4 LANGUAGES C CXX)
+project(TrackNest VERSION 0.1.5 LANGUAGES C CXX)
 
 # The About page, the details of the .exe and the installer take these from here. The GPL
 # family of licences wants every copy to say whose it is and where its source code is.

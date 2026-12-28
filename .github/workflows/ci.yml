@@ -60,6 +60,15 @@ jobs:
         if: matrix.preset == 'release'
         run: cmake --build --preset release --target package
 
+      # The licences ask for their texts to go along with the app.
+      - name: Check the ZIP
+        if: matrix.preset == 'release'
+        run: |
+          Expand-Archive (Get-Item dist\TrackNest-*-Windows-portable.zip) unpacked
+          foreach ($file in 'TrackNest.exe', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt') {
+            if (-not (Test-Path "unpacked\*\$file")) { throw "$file is not in the ZIP." }
+          }
+
       # GitHub's Windows image has it already. This is for when it no longer does.
       - name: Set up Inno Setup
         if: matrix.preset == 'release'

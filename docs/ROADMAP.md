@@ -385,6 +385,17 @@ headphones and the microphone, which no other program may be using:
 6. Unplug the interface and start the app. It uses Windows Audio and says why. Plug it in and start again.
 7. Go back to Windows Audio, and to exclusive mode. Both work as before, with the devices you had.
 
+## M7.5 — macOS builds again
+
+Status: done (2026-12-28) as version 0.1.5. GitHub builds and tests it for macOS. Nobody has used it on a Mac.
+
+- **The tests did not compile for macOS.** Two of them used `JUCE_WINDOWS` as a value, but JUCE only defines
+  it on Windows. It belongs in an `#if`.
+- **The tests did not start** for a while, as they were built for Apple's processors and run on a Mac with an
+  Intel one. The runner is now `macos-15`.
+- **Clang's warnings are gone:** fields that were left out of initializers, and one that nothing used.
+- **CI checks that the licence and the notices are in both ZIPs.**
+
 ## Later
 
 - Sign the installer, and sign and notarize the app for macOS. Both need certificates.
