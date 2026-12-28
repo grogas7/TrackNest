@@ -391,8 +391,8 @@ Status: done (2026-12-28) as version 0.1.5. GitHub builds and tests it for macOS
 
 - **The tests did not compile for macOS.** Two of them used `JUCE_WINDOWS` as a value, but JUCE only defines
   it on Windows. It belongs in an `#if`.
-- **The tests did not start** for a while, as they were built for Apple's processors and run on a Mac with an
-  Intel one. The runner is now `macos-15`.
+- **The tests did not start** when the runner was a Mac with an Intel processor, as they were built for
+  Apple's. They are now built for the processor of the runner. The app that people download has both.
 - **Clang's warnings are gone:** fields that were left out of initializers, and one that nothing used.
 - **CI checks that the licence and the notices are in both ZIPs.**
 

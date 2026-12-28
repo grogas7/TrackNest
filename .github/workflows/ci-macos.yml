@@ -22,11 +22,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Empty for the runner's own processor, whichever that is: the tests have to start on it.
           - preset: debug
-            architectures: arm64
-          # What people download has to run on Macs with Intel processors too.
+            architectures: ''
+            app: build/debug/TrackNest_artefacts/Debug/TrackNest.app
+          # What people download has to run on Macs with Apple and Intel processors. This one is
+          # never started here, so it does not matter that an Intel Mac could not run all of it.
           - preset: release
             architectures: arm64;x86_64
+            app: build/release/TrackNest_artefacts/Release/TrackNest.app
 
     steps:
       - uses: actions/checkout@v6
@@ -46,12 +50,21 @@ jobs:
       # Downloads them over HTTPS if they were not in the cache.
       - name: Configure
         run: |
+          architectures='${{ matrix.architectures }}'
           cmake --preset ${{ matrix.preset }} \
             -D "FETCHCONTENT_BASE_DIR:PATH=${{ github.workspace }}/.deps" \
-            -D "CMAKE_OSX_ARCHITECTURES=${{ matrix.architectures }}"
+            -D "CMAKE_OSX_ARCHITECTURES=${architectures:-$(uname -m)}"
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
+
+      # Without the runner's own processor in the app, the tests fail with nothing but
+      # "Unknown system error -86".
+      - name: Check the processor types
+        run: |
+          echo "The runner is $(uname -m)"
+          lipo -info "${{ matrix.app }}/Contents/MacOS/TrackNest"
+          lipo "${{ matrix.app }}/Contents/MacOS/TrackNest" -verify_arch "$(uname -m)"
 
       # The tests are part of the debug app.
       - name: Test
