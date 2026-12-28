@@ -36,6 +36,11 @@ namespace audioInputs
     bool isMonitoring (tracktion::Engine&);
     void setMonitoring (tracktion::Engine&, bool);
 
+    /** What keeps the input silent although it is open, for the user to read, or empty. Windows'
+        privacy settings do, but a driver for ASIO goes past them.
+    */
+    juce::String findAccessProblem (tracktion::Engine&);
+
     /** Sets every input to follow isMonitoring(), and to record straight away instead of
         waiting for a sound. Call this when the list of devices has changed.
     */

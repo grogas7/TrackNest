@@ -5,15 +5,33 @@
 #include <functional>
 #include <optional>
 
+class Preferences;
+
 /** Reads and changes the audio device through Tracktion's DeviceManager.
 
     Holds no settings of its own: every getter asks the DeviceManager, which also
     saves the user's choice for the next launch. Message thread only.
+
+    On Windows a device is used either through Windows, in one of its modes, or through its maker's
+    own driver, which is called ASIO. Such a driver is a single device for input and output. It is
+    a part of the app while it runs, so it needs more care when it is opened.
 */
-class AudioDeviceSettings final
+class AudioDeviceSettings final : private juce::ChangeListener
 {
 public:
     explicit AudioDeviceSettings (tracktion::Engine&);
+    ~AudioDeviceSettings() override;
+
+    /** Opens the device chosen last, or else the system's default one. Nothing is open before.
+
+        An ASIO driver can be gone, or refuse to work because its device is not connected. The app
+        then goes through Windows for now, and tries the driver again the next time it starts.
+        Not if the app crashed while it was opening it: that would happen again.
+    */
+    void openAtStart (Preferences&);
+
+    /** Why the app is not using the ASIO driver the user chose, for them to read, or empty. */
+    juce::String getProblem() const             { return problem; }
 
     /** As reported by the driver, in samples at the device's rate. */
     struct Latency
@@ -31,7 +49,17 @@ public:
     juce::StringArray getModes() const;
     juce::String getMode() const;
 
-    /** "Shared" or "Exclusive" on Windows, empty where the idea does not apply. */
+    /** False if there is no device for it, such as for ASIO without a driver. */
+    bool canUseMode (const juce::String&) const;
+
+    /** Whether an ASIO driver is in use. */
+    bool isAsio() const                         { return isAsio (engine); }
+    static bool isAsio (tracktion::Engine&);
+
+    /** Whether ASIO could be used, if only there were a driver for it. */
+    bool isAsioDriverMissing() const;
+
+    /** "Shared" or "Exclusive" on Windows, empty where the idea does not apply, such as for ASIO. */
     juce::String getSharingDescription() const;
 
     juce::StringArray getOutputDevices() const;
@@ -75,6 +103,8 @@ public:
 
     /** Blocks for about 1.5 s: JUCE waits between closing and opening drivers. */
     juce::Result setMode (const juce::String&);
+
+    /** For ASIO this is the driver, and the input goes along with it. */
     juce::Result setOutputDevice (const juce::String&);
 
     /** An empty name means no input. */
@@ -82,7 +112,16 @@ public:
     juce::Result setSampleRate (double);
     juce::Result setBufferSize (int);
 
+    /** ASIO drivers have a window of their own, where some have settings that are nowhere else. */
+    bool hasControlPanel() const;
+
+    /** Opens it. Some drivers only return once the user has closed it. */
+    juce::Result showControlPanel();
+
     //==============================================================================
+    /** Why the open input may stay silent, for the user to read, or empty. */
+    juce::String findInputProblem() const;
+
     /** Whether tracks armed for audio play their input too. Off to begin with. */
     bool isMonitoring() const;
     void setMonitoring (bool);
@@ -94,13 +133,21 @@ public:
     void logStatus() const;
 
 private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
     juce::AudioDeviceManager& getManager() const;
-    juce::String findDeviceOrDefault (const juce::String& name, bool isInput) const;
+    juce::AudioIODeviceType* findType (const juce::String& mode) const;
+    juce::String getModeWithoutAsio() const;
+    juce::String findDevice (const juce::String& wanted, const juce::String& otherwise, bool isInput) const;
+    void setProblem (const juce::String& driver, const juce::String& reason);
+    juce::Result reopen();
     juce::String open (const juce::AudioDeviceManager::AudioDeviceSetup&);
     juce::Result change (const std::function<juce::String()>&);
     juce::Result changeSetup (const std::function<void (juce::AudioDeviceManager::AudioDeviceSetup&)>&);
 
     tracktion::Engine& engine;
+    juce::String problem;
+    bool isChanging = false;
 
     /** JUCE's own counts, which go on from when the device was opened. */
     struct Counts

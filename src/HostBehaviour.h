@@ -15,6 +15,9 @@ public:
     /** Where recordings go while the project has not been saved. */
     static juce::File getUnsavedRecordingsFolder (tracktion::Engine&);
 
+    /** AudioDeviceSettings::openAtStart() does it, as it knows what to do if the device does not open. */
+    bool autoInitialiseDeviceManager() override             { return false; }
+
     /** Always loads it, but says so first: it can take seconds. */
     bool shouldLoadPlugin (tracktion::ExternalPlugin&) override;
 

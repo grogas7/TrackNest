@@ -356,14 +356,41 @@ To try by hand, with the made-up answer from [RELEASING.md](RELEASING.md) where 
 4. **While playing:** press Check now. The sound goes on without a gap.
 5. **Switched off:** start the app. There is no notice, and no new line about it in the log.
 
+## M7.4 — ASIO
+
+Status: done on Windows (2026-12-28) as version 0.1.4. Playback and the settings were tried by ear with
+ASIO4ALL. macOS has no ASIO, and nothing changes there.
+
+- **ASIO is one of the modes** in the Audio device tab on Windows. JUCE comes with the three headers of
+  Steinberg's SDK that it takes, under the GPL, version 3, so nothing has to be downloaded or agreed to.
+- **One box for the driver**, as it is one device for input and output, and a button for its own window.
+- **It is never chosen by itself**, and Windows' own audio stays the default. A driver runs inside the app
+  and can crash it, and some take the device away from every other program.
+- **If the driver is missing, fails or stops**, Windows' own audio takes over and the panel says why. The
+  choice is kept for the next start, unless the driver crashed the app.
+- **What changes in the driver's window is kept**, such as the buffer size. Playback goes on when a driver
+  asks to be opened again, as ASIO4ALL does half a second after most changes.
+- **Below 10 ms for the first time** on the development PC: ASIO4ALL reports 9.1 ms at 128 samples and 6.8 ms
+  at 64, without dropouts in a few seconds of an empty project.
+
+To try by hand, with a driver installed. With ASIO4ALL, first press ASIO control panel and switch on the
+headphones and the microphone, which no other program may be using:
+
+1. Choose ASIO while the project plays. After a moment it plays on. The latency is the driver's.
+2. Change the sample rate and the buffer size. Sizes the driver refuses are greyed out.
+3. Press ASIO control panel, change the buffer size there, and close it. The panel shows the new size.
+4. Arm a track, record, and play it back. It is in time with what was playing. The same with "Hear armed
+   inputs", with headphones on.
+5. Quit and start the app. It opens the same driver with the same settings.
+6. Unplug the interface and start the app. It uses Windows Audio and says why. Plug it in and start again.
+7. Go back to Windows Audio, and to exclusive mode. Both work as before, with the devices you had.
+
 ## Later
 
 - Sign the installer, and sign and notarize the app for macOS. Both need certificates.
 
 - Host plugins in a process of their own, so that one that crashes does not take the app with it.
   Deferred, as the known issues in the README say.
-
-- ASIO on Windows. It needs Steinberg's SDK, which nobody but the user can get and agree to.
 
 - Keep a microphone and an output of different devices together, by resampling one of them.
 

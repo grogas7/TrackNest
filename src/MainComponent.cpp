@@ -308,7 +308,7 @@ void MainComponent::toggleRecording()
     // Better to find out now than after the best take of the day.
     if (auto& recorder = session.getRecorder(); ! recorder.isRecording() && audioInputs::isAnyArmed (session.getEdit()))
     {
-        if (const auto problem = microphoneAccess::findProblem(); problem.isNotEmpty())
+        if (const auto problem = audioInputs::findAccessProblem (session.getEdit().engine); problem.isNotEmpty())
         {
             const auto options = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon)
                                      .withTitle ("The audio input is blocked").withMessage (problem)

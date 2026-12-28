@@ -1,10 +1,10 @@
 #include "Recorder.h"
 
+#include "AudioDeviceSettings.h"
 #include "AudioInputs.h"
 #include "ClipOverlap.h"
 #include "HostBehaviour.h"
 #include "Log.h"
-#include "MicrophoneAccess.h"
 #include "MidiInputs.h"
 
 namespace te = tracktion;
@@ -232,9 +232,11 @@ void Recorder::audioRecordingFinished (te::AudioTrack& track, te::InputDevice& d
 
     if (peak.has_value() && *peak <= kSilenceDb)
     {
-        const auto problem = microphoneAccess::findProblem();
+        const auto problem = audioInputs::findAccessProblem (edit.engine);
         warning = "Nothing but silence came in from " + device.getName() + ".\n\n"
-                  + (problem.isNotEmpty() ? problem : juce::String (
+                  + (problem.isNotEmpty() ? problem : AudioDeviceSettings::isAsio (edit.engine) ? juce::String (
+                  "Check that the microphone is connected and not muted, and that its input is switched on in the driver's own "
+                  "window, which the ASIO control panel button in the Audio device tab opens.") : juce::String (
                   "Check that the microphone is not muted, that it is the input chosen in the Audio device tab, and that "
                   "the system lets desktop apps use it. On Windows that is in Settings > Privacy & security > Microphone."));
     }

@@ -26,6 +26,7 @@ file LICENSE, or LICENSE.txt beside the app.
   20. crill, and hash functions from Boost
   21. rpmalloc
   22. expected
+  23. ASIO SDK (Windows only)
 
 At the end: the GNU General Public License, version 3, and the GNU Lesser General Public
 License, version 2.1.
@@ -873,6 +874,19 @@ Part of Tracktion Engine. Put in the public domain by Mattias Jansson.
 https://github.com/TartanLlama/expected
 
 Part of Tracktion Engine. Put in the public domain by Sy Brand.
+
+========================================================================================
+23. ASIO SDK
+https://www.steinberg.net/developers/
+
+Three header files of it are part of JUCE. They describe how to talk to ASIO drivers, and
+only the app for Windows uses them.
+ASIO is a trademark and software of Steinberg Media Technologies GmbH.
+
+Copyright (c) 2025, Steinberg Media Technologies GmbH
+
+Steinberg offers the SDK under a licence of its own or the GNU General Public License,
+version 3. It is used here under the latter. Its text is at the end of this file.
 
 ========================================================================================
 GNU GENERAL PUBLIC LICENSE, VERSION 3

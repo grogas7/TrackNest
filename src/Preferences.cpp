@@ -6,6 +6,7 @@ namespace
 constexpr auto kRecentProjects = "recentProjects";
 constexpr auto kStartWithLastProject = "startWithLastProject";
 constexpr auto kProjectBeingOpened = "projectBeingOpened";
+constexpr auto kAudioDriverBeingOpened = "audioDriverBeingOpened";
 constexpr auto kPluginFolders = "pluginFolders";
 constexpr auto kProjectFolder = "projectFolder";
 constexpr auto kAutosaveMinutes = "autosaveMinutes";
@@ -124,6 +125,16 @@ void Preferences::setProjectBeingOpened (const juce::File& file)
         set (kProjectBeingOpened, file.getFullPathName());
     else
         getFile().removeValue (kProjectBeingOpened);
+}
+
+juce::String Preferences::getAudioDriverBeingOpened()       { return getFile().getValue (kAudioDriverBeingOpened); }
+
+void Preferences::setAudioDriverBeingOpened (const juce::String& name)
+{
+    if (name.isNotEmpty())
+        set (kAudioDriverBeingOpened, name);
+    else
+        getFile().removeValue (kAudioDriverBeingOpened);
 }
 
 //==============================================================================

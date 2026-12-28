@@ -1,5 +1,8 @@
 #include "AudioInputs.h"
 
+#include "AudioDeviceSettings.h"
+#include "MicrophoneAccess.h"
+
 namespace te = tracktion;
 
 namespace
@@ -87,6 +90,11 @@ void audioInputs::setMonitoring (te::Engine& engine, bool shouldMonitor)
 {
     engine.getPropertyStorage().setPropertyItem (te::SettingID::audiosettings, kMonitoringSetting, shouldMonitor);
     applySettings (engine);
+}
+
+juce::String audioInputs::findAccessProblem (te::Engine& engine)
+{
+    return AudioDeviceSettings::isAsio (engine) ? juce::String() : microphoneAccess::findProblem();
 }
 
 void audioInputs::applySettings (te::Engine& engine)

@@ -36,6 +36,10 @@ public:
     juce::File getProjectBeingOpened();
     void setProjectBeingOpened (const juce::File&);
 
+    /** The same for a driver for ASIO, by its name. */
+    juce::String getAudioDriverBeingOpened();
+    void setAudioDriverBeingOpened (const juce::String&);
+
     //==============================================================================
     /** Where to look for VST3 plugins, or null for the usual places. */
     std::unique_ptr<juce::FileSearchPath> getPluginFolders();

@@ -14,7 +14,7 @@ endif()
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
-project(TrackNest VERSION 0.1.3 LANGUAGES C CXX)
+project(TrackNest VERSION 0.1.4 LANGUAGES C CXX)
 
 # The About page, the details of the .exe and the installer take these from here. The GPL
 # family of licences wants every copy to say whose it is and where its source code is.
@@ -150,6 +150,7 @@ set(TRACKNEST_SOURCES
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     list(APPEND TRACKNEST_SOURCES
         tests/AppearanceTests.cpp
+        tests/AudioDeviceTests.cpp
         tests/AudioRecordingTests.cpp
         tests/AutomationTests.cpp
         tests/EditCommandsTests.cpp
@@ -176,6 +177,9 @@ target_compile_definitions(TrackNest PRIVATE
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:TrackNest,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:TrackNest,JUCE_VERSION>"
     JUCE_PLUGINHOST_VST3=1
+    # Nothing else is needed for it: JUCE comes with the few headers of Steinberg's ASIO SDK that it
+    # uses. They can be used under the GPL, version 3, which TrackNest's licence allows.
+    $<$<PLATFORM_ID:Windows>:JUCE_ASIO=1>
     # Neither is used, and each would add a system dependency.
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0)

@@ -16,8 +16,6 @@
 
 namespace te = tracktion;
 
-// Constructing the Engine also opens the audio devices. Inputs are opened too,
-// ready to record from, and because without one there is no input latency to report.
 PlaybackSession::PlaybackSession (Preferences& preferences, const juce::File& dataFolder)
     : engine (std::make_unique<AppStorage> (dataFolder),
               std::make_unique<PluginWindowProvider>(),
@@ -25,6 +23,10 @@ PlaybackSession::PlaybackSession (Preferences& preferences, const juce::File& da
       pluginScanner (engine, preferences)
 {
     logMessage ("Engine created, reports itself as: " + te::Engine::getVersion());
+
+    // Inputs are opened too, ready to record from, and because without one there is no input
+    // latency to report.
+    audioDevice.openAtStart (preferences);
     audioDevice.logStatus();
 
     leaveWindowsSynthClosed();
@@ -253,7 +255,8 @@ PluginWindowProvider& PlaybackSession::getPluginWindows()
 
 // Tracktion opens every MIDI output it finds. The synth built into Windows plays
 // through the default audio device, and while it is open Windows refuses us that
-// device in exclusive mode. Must run before the first MIDI scan.
+// device in exclusive mode. So it does to ASIO drivers that use it without its maker's
+// help, such as ASIO4ALL. Must run before the first MIDI scan.
 //
 // This overrides the saved setting every time, because Tracktion saves one itself on
 // shutdown. Once users can choose MIDI outputs, their choice has to win instead.

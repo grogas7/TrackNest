@@ -3,11 +3,21 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Version 0.1.3: milestones 0 to 7.3 are done on Windows.** Arrange audio and MIDI on several tracks,
+**Version 0.1.4: milestones 0 to 7.4 are done on Windows.** Arrange audio and MIDI on several tracks,
 with VST3 plugins on each, and mix them with sends, return tracks and automation. Audio and MIDI can be
 recorded, and MIDI edited in a piano roll. Projects can be saved and opened again. The look
 of the app can be changed, down to single colours. [docs/ROADMAP.md](docs/ROADMAP.md) has what
 was done when, and [Known issues](#known-issues) what is missing.
+
+## What is new in 0.1.4
+
+- **ASIO on Windows**, for less delay between playing something and hearing it. If your audio interface has an
+  ASIO driver, choose ASIO as the mode in the Audio device tab. Windows' own audio stays the default.
+- **A button for the driver's own window**, the ASIO control panel.
+- **If the driver is missing, does not open or stops**, the app goes on with Windows' own audio and says why. The
+  next start tries the driver again.
+- **Less delay:** below 10 ms there and back on the development PC, by the driver's own figures. Through
+  Windows it is 20 ms, or 12 ms in exclusive mode.
 
 ## What is new in 0.1.3
 
@@ -38,7 +48,7 @@ The [Releases](https://github.com/grogas7/TrackNest/releases) page has the downl
 then Run anyway. On macOS, try to open the app once, then allow it under System Settings >
 Privacy & Security.
 
-**If you have an earlier version**, close the app and run the 0.1.3 installer, which replaces it. There is
+**If you have an earlier version**, close the app and run the 0.1.4 installer, which replaces it. There is
 no need to uninstall first. Projects saved with 0.1.0 open with their plugins: those only seemed to be
 gone, as the app did not open the project again when it started.
 
@@ -132,6 +142,21 @@ star to keep one in Favourites, and double-click to add one to the current track
 tabs have the current track's plugins, with their editors and parameters, and the audio
 device, with the latency, how hard the computer works, and whether the sound broke up. The
 transport is along the bottom, with the time, the bar and beat, and the tempo.
+
+**The audio device.** On Windows, the Mode box offers Windows' own audio, which is called WASAPI, and ASIO:
+
+- **Windows Audio** shares the device with other programs. The low latency mode does so with less delay.
+- **Exclusive mode** takes the device for itself, with less delay again.
+- **ASIO** goes past Windows, straight to the driver from the maker of your audio interface. It has the least
+  delay, if the driver is good. Install the driver first: without one, ASIO is greyed out and the app says that
+  it uses WASAPI. The driver is one device for input and output, so there is one box for both. The **ASIO control
+  panel** button opens the driver's own window. When you change the buffer size there, the app follows.
+- **ASIO4ALL** is for hardware without such a driver. Press ASIO control panel and switch on the devices you
+  want, as it starts with the sound chip of the computer. It cannot use what another program is using.
+
+If the ASIO driver you chose does not open the next time, because the interface is not connected or the driver
+was removed, the app uses Windows Audio, says why in the Audio device tab, and tries the driver again when it
+next starts. How low the delay gets depends on the interface and its driver.
 
 **The grid.** While the magnet is on, clips, their edges, automation points, dropped files and the
 loop stop at the lines you see. Zoom in for finer ones. The piano roll has a grid of its own.
@@ -310,27 +335,33 @@ round trip that the app shows.
   publisher in the list of installed apps, "TrackNest", is a placeholder.
 - **The macOS app is not signed with a developer certificate, and not notarized.** macOS blocks it
   until you allow it in its settings.
-- **There is no ASIO.** Audio interfaces are used through Windows' own drivers. ASIO needs
-  Steinberg's SDK, which is not included and not downloaded. To build with it yourself, get the SDK from
-  Steinberg, check its licence, set `JUCE_ASIO=1` and add the SDK's `common` folder to the include
-  paths. This is not tested.
+- **ASIO was only tried with ASIO4ALL**, which stands in for a real driver. The development PC has no
+  audio interface with a driver from its maker, so those are not tested. Recording through ASIO works, but
+  was only tried with an input that nothing was connected to. The unit tests cover drivers that are missing,
+  fail or change by themselves.
+- **ASIO4ALL can be a step behind** with the buffer size of its own window: it sometimes tells the app the
+  size from before. The Audio device tab shows the size that is really used. Change it there instead.
+- **An ASIO driver runs inside the app**, so one that crashes takes the app down with it. If that
+  happens while the app starts, the next start uses Windows' own audio.
+- **A newly installed ASIO driver** shows up when the app is started again.
 - **Tracktion Engine is pinned to an untagged commit.** Tracktion v3.2.0 with
   JUCE 8.0.6 was replaced by commit `9d622faa` with JUCE 8.0.18, because 8.0.6
   lacks JUCE's security fixes for malformed audio files and bad plugin data, and
   v3.2.0 does not compile with 8.0.18.
-- **The 10 ms round-trip target is out of reach on the development PC.** Shared mode
+- **The 10 ms round-trip target is out of reach through Windows on the development PC.** Shared mode
   allows only 480 samples (20 ms). In exclusive mode Windows reports a 3 ms minimum
   period for the device, which counts twice in each direction, so 12 ms is the floor
-  (144 samples at 48 kHz). The target stays as a goal for better audio interfaces and
-  ASIO. It is not a hard requirement for M2 or M3.
+  (144 samples at 48 kHz). With ASIO it can be reached: ASIO4ALL reports 9.1 ms at 128 samples and 6.8 ms
+  at 64 on the same PC. How low it gets elsewhere depends on the audio interface and its driver. These are
+  the drivers' own figures, and were not measured with a cable.
 - **Exclusive mode silences other apps on that device**, and some microphones refuse
   it, such as the ME6S on the development PC. The input and output always share a mode, so
   the app then names the input that was refused and keeps the previous settings. Choose
   another input, or None.
 - **Changing the mode freezes the window for about 1.5 s.** JUCE waits that long
-  between closing one driver and opening the next.
+  between closing one driver and opening the next. ASIO drivers can take longer.
 - **Windows' built-in MIDI synth is kept off.** It plays through the default audio
-  device, which blocks exclusive mode.
+  device, which blocks exclusive mode, and ASIO drivers like ASIO4ALL.
 - **A plugin that crashes during playback takes the app down with it.** Plugins run
   inside the app; only scanning happens in a separate process. Hosting plugins
   outside the app (out of process) is deferred. The autosave limits what is lost, and a project
