@@ -19,9 +19,22 @@ struct TimelineScale
         return (time.inSeconds() - firstVisibleSecond) * pixelsPerSecond;
     }
 
+    /** Never before the start, as Tracktion has no time there. */
     tracktion::TimePosition xToTime (double x) const
     {
-        return tracktion::TimePosition::fromSeconds (juce::jmax (0.0, firstVisibleSecond + x / pixelsPerSecond));
+        return tracktion::TimePosition::fromSeconds (juce::jmax (0.0, xToSecond (x)));
+    }
+
+    /** The same without the limit, to see how far the mouse has gone. */
+    double xToSecond (double x) const
+    {
+        return firstVisibleSecond + x / pixelsPerSecond;
+    }
+
+    /** What the first visible second has to be for a second to be at x. */
+    double getFirstSecondFor (double second, double x) const
+    {
+        return second - x / pixelsPerSecond;
     }
 
     tracktion::TimeDuration widthToDuration (double width) const

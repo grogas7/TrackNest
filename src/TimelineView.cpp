@@ -36,29 +36,11 @@ public:
         setInterceptsMouseClicks (false, false);
     }
 
-    void update()
+    /** Call after scrolling or zooming. Then it is the user who has left the playhead. */
+    void viewChanged()
     {
-        auto& transport = edit.getTransport();
-        auto time = transport.getPosition();
-
-        // While playing, the time of what can be heard is smoother than the transport's.
-        if (transport.isPlaying())
-            if (auto* context = edit.getCurrentPlaybackContext())
-                time = context->getAudibleTimelineTime();
-
-        const auto newX = juce::roundToInt (scale.timeToX (time));
-
-        if (newX == x)
-            return;
-
-        const auto wasInView = x >= 0 && x < getWidth();
-        repaintLine();
-        x = newX;
-        repaintLine();
-
-        // Follow it off the edge, but not if the user has scrolled elsewhere.
-        if (transport.isPlaying() && wasInView && x >= getWidth())
-            onLeftView (time);
+        moveTo (getTime());
+        isFollowed = isInView();
     }
 
     void paint (juce::Graphics& g) override
@@ -73,6 +55,41 @@ public:
     }
 
 private:
+    void update()
+    {
+        const auto time = getTime();
+        moveTo (time);
+
+        if (isInView())
+            isFollowed = true;
+        else if (x < 0 || ! edit.getTransport().isPlaying())
+            isFollowed = false;
+        else if (isFollowed && ! getParentComponent()->isMouseButtonDown (true))    // Not in the middle of a drag.
+            onLeftView (time);
+    }
+
+    te::TimePosition getTime() const
+    {
+        // While playing, the time of what can be heard is smoother than the transport's.
+        if (edit.getTransport().isPlaying())
+            if (auto* context = edit.getCurrentPlaybackContext())
+                return context->getAudibleTimelineTime();
+
+        return edit.getTransport().getPosition();
+    }
+
+    bool isInView() const               { return x >= 0 && x < getWidth(); }
+
+    void moveTo (te::TimePosition time)
+    {
+        if (const auto newX = juce::roundToInt (scale.timeToX (time)); newX != x)
+        {
+            repaintLine();
+            x = newX;
+            repaintLine();
+        }
+    }
+
     void repaintLine()
     {
         // The line is thin, and the marker at its top is not. Everything below them is drawn
@@ -85,6 +102,9 @@ private:
     const TimelineScale& scale;
     std::function<void (te::TimePosition)> onLeftView;
     int x = 0;
+
+    // It was in view, so the view goes along when playback takes it off the right edge.
+    bool isFollowed = false;
 
     juce::VBlankAttachment frameUpdater { this, [this] { update(); } };
 
@@ -143,6 +163,7 @@ TimelineView::TimelineView (EditCommands& c)
             onEditTempo();
     };
 
+    trackArea.onScroll = [this] (double seconds) { scrollTo (seconds); };
     trackArea.onWheel = [this] (const auto& e, const auto& wheel) { return handleWheel (e, wheel); };
     trackArea.onImportError = [this] (const auto& message)
     {
@@ -155,6 +176,10 @@ TimelineView::TimelineView (EditCommands& c)
         if (onEditNotes != nullptr)
             onEditNotes();
     };
+
+    trackArea.addMouseListener (this, true);
+    ruler.addMouseListener (this, false);
+    globalRows.addMouseListener (this, false);
 
     content.addAndMakeVisible (trackArea);
     viewport.setViewedComponent (&content, false);
@@ -409,9 +434,8 @@ void TimelineView::scaleChanged()
 {
     ruler.repaint();
     globalRows.repaint();
-    trackArea.repaint();
-    trackArea.layOutClips();
-    playhead->update();
+    trackArea.viewChanged();
+    playhead->viewChanged();
     updateScrollBar();
 }
 
@@ -424,11 +448,59 @@ void TimelineView::zoom (double factor)
 
 void TimelineView::zoomAround (double factor, double x)
 {
-    const auto fixedSecond = scale.firstVisibleSecond + x / scale.pixelsPerSecond;
+    const auto fixedSecond = scale.xToSecond (x);
 
     scale.pixelsPerSecond = juce::jlimit (TimelineScale::kMinPixelsPerSecond, TimelineScale::kMaxPixelsPerSecond,
                                           scale.pixelsPerSecond * factor);
-    scrollTo (fixedSecond - x / scale.pixelsPerSecond);
+    scrollTo (scale.getFirstSecondFor (fixedSecond, x));
+}
+
+//==============================================================================
+void TimelineView::mouseDown (const juce::MouseEvent& e)
+{
+    stopPanning();
+
+    // This also gets the events of its own background, and those on the names of the master's rows.
+    const auto x = e.getEventRelativeTo (&ruler).position.x;
+
+    if (! e.mods.isMiddleButtonDown() || e.eventComponent == this || x < 0 || x >= (float) ruler.getWidth())
+        return;
+
+    pan.emplace();
+    pan->second = scale.xToSecond (x);
+    pan->pressed = e.eventComponent;
+    pan->previousCursor = e.eventComponent->getMouseCursor();
+
+    if (e.eventComponent == &trackArea || trackArea.isParentOf (e.eventComponent))
+        pan->contentY = e.getEventRelativeTo (&content).y;
+
+    e.eventComponent->setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+}
+
+void TimelineView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! pan.has_value())
+        return;
+
+    // Before scrolling, which can move what the event is relative to.
+    const auto x = e.getEventRelativeTo (&ruler).position.x;
+    const auto y = e.getEventRelativeTo (&viewport).y;
+
+    if (pan->contentY.has_value())
+        viewport.setViewPosition (0, *pan->contentY - y);
+
+    scrollTo (scale.getFirstSecondFor (pan->second, x));
+}
+
+void TimelineView::mouseUp (const juce::MouseEvent&)
+{
+    stopPanning();
+}
+
+void TimelineView::stopPanning()
+{
+    if (const auto finished = std::exchange (pan, std::nullopt); finished.has_value() && finished->pressed != nullptr)
+        finished->pressed->setMouseCursor (finished->previousCursor);
 }
 
 bool TimelineView::handleWheel (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)

@@ -121,6 +121,10 @@ void TimeRuler::showUnitMenu()
 
 void TimeRuler::mouseDown (const juce::MouseEvent& e)
 {
+    // Moves the view, see TimelineView.
+    if (e.mods.isMiddleButtonDown())
+        return;
+
     isShowingMenu = e.mods.isPopupMenu();
 
     if (isShowingMenu)
@@ -151,7 +155,7 @@ void TimeRuler::mouseDown (const juce::MouseEvent& e)
 
 void TimeRuler::mouseDrag (const juce::MouseEvent& e)
 {
-    if (isShowingMenu)
+    if (isShowingMenu || e.mods.isMiddleButtonDown())
         return;
 
     if (! isSettingLoop)

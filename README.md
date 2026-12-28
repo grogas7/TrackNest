@@ -3,11 +3,18 @@
 A low-latency desktop DAW for Windows 10/11 and macOS 13+, built on JUCE and
 Tracktion Engine (C++20, CMake).
 
-**Version 0.1.1: milestones 0 to 7.1 are done on Windows.** Arrange audio and MIDI on several tracks,
+**Version 0.1.2: milestones 0 to 7.2 are done on Windows.** Arrange audio and MIDI on several tracks,
 with VST3 plugins on each, and mix them with sends, return tracks and automation. Audio and MIDI can be
 recorded, and MIDI edited in a piano roll. Projects can be saved and opened again. The look
 of the app can be changed, down to single colours. [docs/ROADMAP.md](docs/ROADMAP.md) has what
 was done when, and [Known issues](#known-issues) what is missing.
+
+## What is new in 0.1.2
+
+- **The timeline scrolls by itself** when you move or trim a clip and hold it at the left or right edge.
+- **Dragging with the middle mouse button moves the view**, over clips, empty tracks and the ruler, also
+  in empty and short projects.
+- **Fixed:** scrolling left while playing jumped back to the playhead.
 
 ## Install
 
@@ -23,9 +30,9 @@ The [Releases](https://github.com/grogas7/TrackNest/releases) page has the downl
 then Run anyway. On macOS, try to open the app once, then allow it under System Settings >
 Privacy & Security.
 
-**If you have 0.1.0**, close the app and run the 0.1.1 installer, which replaces it. There is no need to
-uninstall first. Projects saved with 0.1.0 open with their plugins: those only seemed to be gone, as
-the app did not open the project again when it started.
+**If you have an earlier version**, close the app and run the 0.1.2 installer, which replaces it. There is
+no need to uninstall first. Projects saved with 0.1.0 open with their plugins: those only seemed to be
+gone, as the app did not open the project again when it started.
 
 Uninstalling leaves your projects, recordings and settings alone. They are in the folders
 [listed below](#settings-and-files-the-app-keeps), also with the portable version.
@@ -91,6 +98,7 @@ File > Insert test tone adds a 440 Hz tone for quick checks.
 | Cut, copy, paste at the playhead | Ctrl+X, Ctrl+C, Ctrl+V |
 | Undo, redo | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y |
 | Zoom, scroll sideways | Ctrl+wheel, Shift+wheel |
+| Move the view with the mouse | Hold the middle button and drag, over the tracks, clips or ruler |
 | Add a track, or a return track | Ctrl+T, Ctrl+Shift+T |
 | Make a MIDI clip | Double-click an empty part of a track, or Ctrl+M |
 | Record audio | Press the R button on the track, then the R key. The same key stops |
@@ -112,6 +120,10 @@ transport is along the bottom, with the time, the bar and beat, and the tempo.
 
 **The grid.** While the magnet is on, clips, their edges, automation points, dropped files and the
 loop stop at the lines you see. Zoom in for finer ones. The piano roll has a grid of its own.
+
+**Dragging past the edge.** Hold a clip, or an edge that you trim, near the left or right side of the
+tracks and the timeline scrolls that way, faster the further you go. The clip stays under the mouse. At
+the left it ends at zero, as nothing can start before that.
 
 **Clips on top of each other.** A clip that you move, paste, trim or record over another one takes
 its place: the one below is cut back, or split around it. Undo brings it back. Audio and MIDI clips

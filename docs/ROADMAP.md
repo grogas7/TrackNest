@@ -311,6 +311,29 @@ To try by hand, as the tests cannot:
    You hear yourself, a little late, through the track's plugins. Untick it, and you do not.
 9. **Return:** solo a return that has a reverb. You hear the reverb alone.
 
+## M7.2 — Moving around the timeline
+
+Status: done on Windows (2026-12-28) as version 0.1.2. macOS is not verified.
+
+- **A clip dragged to the left went out of sight.** The lanes cut off what is outside them, and nothing
+  scrolled during a drag. Now holding a clip or an edge near either side scrolls the timeline, and it
+  stays under the mouse. It ends at zero: Tracktion moves every clip that would start earlier to there.
+- **Dragging with the middle mouse button moves the view**, also up and down over the tracks. It does
+  nothing to what is under it.
+- **Scrolling away from the playhead while playing jumped back to it** if it was in view. It does not any
+  more, and the view does not turn the page in the middle of a drag.
+
+To try by hand, stopped and again while playing:
+
+1. Scroll to bar 5 or later, take a clip in its middle, and hold it at the left edge of the tracks. The
+   timeline runs to bar 1 and the clip stops there. Let go. Ctrl+Z once puts it back.
+2. Hold a clip at the right edge, and over the plugins. It goes on until you let go.
+3. The same with both edges of a clip. They stop where the audio ends, with the edge in view.
+4. With the magnet on, the clip lands on a line. With Alt it does not.
+5. Middle-drag over a clip, an empty part of a track, an automation lane and the ruler. The view moves,
+   the mouse is a hand, and nothing is selected, moved or added.
+6. Ctrl+wheel and Shift+wheel, also in the middle of a drag.
+
 ## Later
 
 - Sign the installer, and sign and notarize the app for macOS. Both need certificates.

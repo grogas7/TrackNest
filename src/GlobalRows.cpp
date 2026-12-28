@@ -147,13 +147,13 @@ void GlobalRows::paint (juce::Graphics& g)
 
 void GlobalRows::mouseDown (const juce::MouseEvent& e)
 {
-    if (e.y >= metrics::globalRowHeight)
+    if (e.y >= metrics::globalRowHeight && ! e.mods.isMiddleButtonDown())
         selectMaster();
 }
 
 void GlobalRows::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (e.y < metrics::globalRowHeight && onEditTempo != nullptr)
+    if (e.y < metrics::globalRowHeight && ! e.mods.isMiddleButtonDown() && onEditTempo != nullptr)
         onEditTempo();
 }
 

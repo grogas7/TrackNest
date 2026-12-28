@@ -263,9 +263,13 @@ void AutomationLane::mouseExit (const juce::MouseEvent&)
 
 void AutomationLane::mouseDown (const juce::MouseEvent& e)
 {
-    commands.setCurrentTrack (*track);
     drag.reset();
 
+    // Moves the view, see TimelineView.
+    if (e.mods.isMiddleButtonDown())
+        return;
+
+    commands.setCurrentTrack (*track);
     const auto index = findPointAt (e.position);
 
     if (e.mods.isPopupMenu())
@@ -338,7 +342,7 @@ void AutomationLane::mouseUp (const juce::MouseEvent&)
 void AutomationLane::mouseDoubleClick (const juce::MouseEvent& e)
 {
     // The first click of a double-click on empty space has just added this one.
-    if (addedByFirstClick || e.mods.isPopupMenu())
+    if (addedByFirstClick || e.mods.isPopupMenu() || e.mods.isMiddleButtonDown())
         return;
 
     if (const auto index = findPointAt (e.position); index >= 0)

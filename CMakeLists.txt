@@ -14,7 +14,7 @@ endif()
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
-project(TrackNest VERSION 0.1.1 LANGUAGES C CXX)
+project(TrackNest VERSION 0.1.2 LANGUAGES C CXX)
 
 # The About page, the details of the .exe and the installer take these from here. The GPL
 # family of licences wants every copy to say whose it is and where its source code is.
@@ -159,7 +159,8 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         tests/StressProject.cpp
         tests/StressTests.cpp
         tests/TestRunner.cpp
-        tests/TimelineMouseTests.cpp)
+        tests/TimelineMouseTests.cpp
+        tests/TimelineScrollTests.cpp)
     target_compile_definitions(TrackNest PRIVATE TRACKNEST_INCLUDE_TESTS=1)
     add_test(NAME UnitTests COMMAND TrackNest --run-tests)
 endif()

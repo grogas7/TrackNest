@@ -7,8 +7,12 @@
 #include "TrackHeader.h"
 #include "TrackStrip.h"
 
+#include <optional>
+
 /** The arrangement: ruler, tempo and master, then each track's header, lane and strip, with
     the playhead over it all.
+
+    Dragging with the middle mouse button moves the view, whatever is under the mouse.
 */
 class TimelineView final : public juce::Component,
                            private juce::ChangeListener,
@@ -49,6 +53,11 @@ public:
     void resized() override;
     void lookAndFeelChanged() override;
 
+    // For the middle button, on the ruler, the lanes and everything on them.
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
 private:
     class Playhead;
 
@@ -63,6 +72,7 @@ private:
     void updateScrollBar();
     void layOutTracks();
     double getVisibleSeconds() const;
+    void stopPanning();
     int getStripWidth() const                   { return isStripShown ? metrics::trackStripWidth : 0; }
 
     EditCommands& commands;
@@ -99,6 +109,17 @@ private:
     TrackArea trackArea;
     juce::ScrollBar scrollBar { false };
     std::unique_ptr<Playhead> playhead;
+
+    /** The place that the middle button took hold of, which stays under the mouse. */
+    struct Pan
+    {
+        double second = 0.0;
+        std::optional<int> contentY;        // Not from above the tracks, which only moves sideways.
+        juce::Component::SafePointer<juce::Component> pressed;
+        juce::MouseCursor previousCursor;
+    };
+
+    std::optional<Pan> pan;
 
     EditWatcher watcher;
 

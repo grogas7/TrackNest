@@ -18,11 +18,19 @@ constexpr int kEdgeGrabWidth = 7;
 constexpr int kMinWidthForEdges = 24;
 constexpr int kDragThreshold = 4;
 
+double getMilliseconds()                { return juce::Time::getMillisecondCounterHiRes(); }
+
 } // namespace
 
 TrackArea::TrackArea (EditCommands& c, const TimelineScale& s)
     : commands (c),
-      scale (s)
+      scale (s),
+      edgeTimer ([this]
+      {
+          // After a hiccup, it goes on from where it was instead of leaping ahead.
+          const auto now = getMilliseconds();
+          scrollAtEdge (juce::jmin (0.1, (now - std::exchange (lastScrollTime, now)) / 1000.0));
+      })
 {
     setOpaque (true);
     commands.getSelection().addChangeListener (this);
@@ -99,6 +107,15 @@ void TrackArea::refreshAutomationLanes()
 void TrackArea::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     layOutClips();
+}
+
+void TrackArea::viewChanged()
+{
+    if (drag.type != DragType::none)
+        updateDrag();
+
+    layOutClips();
+    repaint();
 }
 
 void TrackArea::layOutClips()
@@ -306,10 +323,20 @@ void TrackArea::mouseDown (const juce::MouseEvent& e)
     const auto event = e.getEventRelativeTo (this);
     auto& selection = commands.getSelection();
 
-    grabbed = findClipComponent (e.eventComponent);
+    grabbed = nullptr;
     drag = {};
     selectOnlyOnMouseUp = false;
+    canStartBox = false;
+
+    // Moves the view instead, see TimelineView.
+    if (e.mods.isMiddleButtonDown())
+        return;
+
+    grabbed = findClipComponent (e.eventComponent);
     canStartBox = grabbed == nullptr && e.mods.isLeftButtonDown();
+    grabbedSecond = scale.xToSecond (event.position.x);
+    edgeScroll.start();
+    edgeScroll.moveTo (event.position.x, getWidth());
 
     if (auto* track = commands.getTracks()[getTrackIndexAt (event.y)])
         commands.setCurrentTrack (*track);
@@ -419,38 +446,84 @@ void TrackArea::mouseDrag (const juce::MouseEvent& e)
         grabbed->toFront (false);
     }
 
-    // The clip moves under the mouse, so measure against this component instead.
-    const auto event = e.getEventRelativeTo (this);
-    const auto delta = scale.widthToDuration (event.getScreenPosition().x - e.getMouseDownScreenX());
+    mouseOnScreen = e.eventComponent->localPointToGlobal (e.position);
+    mouseModifiers = e.mods;
+    updateDrag();
+    layOutClips();
+}
+
+// Works everything out from where the mouse is now, whether it or the view has moved.
+void TrackArea::updateDrag()
+{
+    const auto mouse = getLocalPoint (nullptr, mouseOnScreen);
+    const auto delta = te::TimeDuration::fromSeconds (scale.xToSecond (mouse.x) - grabbedSecond);
     auto& clip = grabbed->getClip();
     const auto position = clip.getPosition();
     const auto limits = EditCommands::getTrimLimits (clip);
     const auto shortest = te::TimeDuration::fromSeconds (0.01);
+
+    const auto moveFrom = [&] (te::TimePosition edge, te::TimeDuration earliest, te::TimeDuration latest)
+    {
+        drag.timeDelta = std::clamp (snap (edge + delta, mouseModifiers) - edge, earliest, latest);
+        drag.isAtEarliest = delta <= earliest;
+        drag.isAtLatest = delta >= latest;
+    };
 
     switch (drag.type)
     {
         case DragType::move:
         {
             const auto from = commands.getTracks().indexOf (dynamic_cast<te::AudioTrack*> (clip.getTrack()));
-            drag.timeDelta = std::max (snap (position.getStart() + delta, e.mods) - position.getStart(), drag.earliestDelta);
+            moveFrom (position.getStart(), drag.earliestDelta, te::Edit::getMaximumEditEnd() - position.getEnd());
             drag.trackDelta = juce::jlimit (drag.trackDeltas.getStart(), drag.trackDeltas.getEnd(),
-                                            getTrackIndexAt (event.y) - from);
+                                            getTrackIndexAt (juce::roundToInt (mouse.y)) - from);
             break;
         }
 
         case DragType::trimStart:
-            drag.timeDelta = std::clamp (snap (position.getStart() + delta, e.mods) - position.getStart(), limits.getStart() - position.getStart(), position.getLength() - shortest);
+            moveFrom (position.getStart(), limits.getStart() - position.getStart(), position.getLength() - shortest);
             break;
 
         case DragType::trimEnd:
-            drag.timeDelta = std::clamp (snap (position.getEnd() + delta, e.mods) - position.getEnd(), shortest - position.getLength(), limits.getEnd() - position.getEnd());
+            moveFrom (position.getEnd(), shortest - position.getLength(), limits.getEnd() - position.getEnd());
             break;
 
         case DragType::none:
             break;
     }
 
-    layOutClips();
+    drag.scrollSpeed = edgeScroll.moveTo (mouse.x, getWidth());
+
+    if (drag.scrollSpeed != 0.0 && ! edgeTimer.isTimerRunning())
+    {
+        lastScrollTime = getMilliseconds();
+        edgeTimer.startTimerHz (60);
+    }
+}
+
+void TrackArea::scrollAtEdge (double elapsedSeconds)
+{
+    // Also once the clip has been let go, or is gone.
+    if (drag.scrollSpeed == 0.0)
+    {
+        edgeTimer.stopTimer();
+        return;
+    }
+
+    const auto old = scale.firstVisibleSecond;
+    auto first = juce::jmax (0.0, old + drag.scrollSpeed * elapsedSeconds / scale.pixelsPerSecond);
+
+    // What cannot go along any further is brought into view, and not left behind.
+    const auto shown = getShownPosition (grabbed->getClip());
+    const auto edge = (drag.type == DragType::trimEnd ? shown.getEnd() : shown.getStart()).inSeconds();
+
+    if (drag.isAtEarliest && first < old)
+        first = juce::jmin (old, juce::jmax (first, scale.getFirstSecondFor (edge, EdgeScroll::kZoneWidth)));
+    else if (drag.isAtLatest && first > old)
+        first = juce::jmax (old, juce::jmin (first, scale.getFirstSecondFor (edge, getWidth() - EdgeScroll::kZoneWidth)));
+
+    if (first != old && onScroll != nullptr)
+        onScroll (first);
 }
 
 void TrackArea::mouseUp (const juce::MouseEvent&)
@@ -485,6 +558,9 @@ void TrackArea::mouseUp (const juce::MouseEvent&)
 
 void TrackArea::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    if (e.mods.isMiddleButtonDown())
+        return;
+
     if (auto* component = findClipComponent (e.eventComponent))
     {
         if (dynamic_cast<te::MidiClip*> (&component->getClip()) == nullptr)

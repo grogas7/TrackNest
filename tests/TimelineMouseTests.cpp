@@ -1,4 +1,5 @@
 #include "TestEdit.h"
+#include "TestMouse.h"
 
 #include "../src/DarkLookAndFeel.h"
 #include "../src/TimeRuler.h"
@@ -24,28 +25,21 @@ private:
     static void drag (juce::Component& parent, juce::Component& target, juce::Point<int> from, juce::Point<int> to,
                       juce::ModifierKeys modifiers = {})
     {
-        const auto source = juce::Desktop::getInstance().getMainMouseSource();
-        const auto now = juce::Time::getCurrentTime();
-        const auto down = modifiers.withFlags (juce::ModifierKeys::leftButtonModifier);
-
-        // Worked out each time, as the target moves with the mouse.
-        const auto makeEvent = [&] (juce::Point<int> point)
-        {
-            return juce::MouseEvent (source, target.getLocalPoint (&parent, point).toFloat(), down,
-                                     1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &target, &target, now,
-                                     target.getLocalPoint (&parent, from).toFloat(), now, 1, from != to);
-        };
-
         // The timeline listens to its clips, and gets its own events directly.
-        parent.mouseDown (makeEvent (from));
+        std::vector<juce::MouseListener*> listeners;
+
+        if (&target != &parent)
+            listeners.push_back (&parent);
+
+        TestMouse mouse (parent, target, listeners, from, modifiers.withFlags (juce::ModifierKeys::leftButtonModifier));
 
         if (from != to)
         {
-            parent.mouseDrag (makeEvent (from + (to - from) / 2));
-            parent.mouseDrag (makeEvent (to));
+            mouse.moveTo (from + (to - from) / 2);
+            mouse.moveTo (to);
         }
 
-        parent.mouseUp (makeEvent (to));
+        mouse.letGo();
     }
 
     static juce::Component& componentFor (TrackArea& area, te::Clip& clip)
