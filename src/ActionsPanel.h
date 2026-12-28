@@ -39,7 +39,6 @@ private:
     void layOutGroups();
 
     juce::ApplicationCommandManager& commandManager;
-    PlaybackSession& session;
 
     std::unique_ptr<Info> info;
     IconButton hideButton { "Hide the actions panel", icons::cross(), IconButton::Style::flat };

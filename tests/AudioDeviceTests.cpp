@@ -251,7 +251,7 @@ private:
         expectOpen (app, kWindows, "Speakers", "Microphone");
 
         DevicePanel panel (app.settings);
-        expect (shows (panel, "Shared. No ASIO driver found, using WASAPI") || ! JUCE_WINDOWS, "the panel says so");
+        expect (shows (panel, "No ASIO driver found, using WASAPI"), "the panel says so");
         auto* mode = findBox (panel, "Mode");
         expect (mode != nullptr && mode->getNumItems() == 2 && mode->isItemEnabled (mode->getItemId (0)) && ! mode->isItemEnabled (mode->getItemId (1)));
         expect (! isShown (panel, "ASIO control panel"));
@@ -507,8 +507,14 @@ private:
     {
         beginTest ("The app is built with ASIO on Windows, and only there");
         const std::unique_ptr<juce::AudioIODeviceType> asio (juce::AudioIODeviceType::createAudioIODeviceType_ASIO());
-        expect ((asio != nullptr) == (bool) JUCE_WINDOWS);
-        expect (asio == nullptr || (asio->getTypeName() == kAsio && ! asio->hasSeparateInputsAndOutputs()));
+
+        // JUCE does not define this as 0 elsewhere, but not at all.
+       #if JUCE_WINDOWS
+        expect (asio != nullptr);
+        expect (asio != nullptr && asio->getTypeName() == kAsio && ! asio->hasSeparateInputsAndOutputs());
+       #else
+        expect (asio == nullptr);
+       #endif
     }
 };
 

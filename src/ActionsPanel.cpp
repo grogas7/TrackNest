@@ -180,7 +180,6 @@ private:
 //==============================================================================
 ActionsPanel::ActionsPanel (juce::ApplicationCommandManager& m, PlaybackSession& s)
     : commandManager (m),
-      session (s),
       info (std::make_unique<Info> (s))
 {
     addAndMakeVisible (*info);

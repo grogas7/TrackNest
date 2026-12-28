@@ -16,7 +16,7 @@ struct FakeDrivers
     bool areSeparate = true;
 
     /** Those that do not open. */
-    juce::StringArray broken;
+    juce::StringArray broken {};
 
     juce::Array<int> bufferSizes { 128, 256, 512 };
     juce::Array<double> sampleRates { 44100.0, 48000.0 };
@@ -32,7 +32,7 @@ struct FakeDrivers
     int numLateBlocks = 0;
 
     /** Every device that was opened, in order. */
-    juce::StringArray opened;
+    juce::StringArray opened {};
 };
 
 /** A device that opens and closes like a real one, but makes no sound. */

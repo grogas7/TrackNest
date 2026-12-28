@@ -53,12 +53,13 @@ private:
 
     struct Item
     {
+        // Most items leave some of these out. Without the braces, Clang warns about each one.
         Kind kind;
         juce::String text;
-        std::unique_ptr<juce::Component> control;
+        std::unique_ptr<juce::Component> control {};
         int width = 0, height = 0;
-        juce::String detail;
-        juce::Rectangle<int> area;
+        juce::String detail {};
+        juce::Rectangle<int> area {};
     };
 
     void addItem (Item);
