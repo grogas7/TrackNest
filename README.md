@@ -366,6 +366,12 @@ round trip that the app shows.
   inside the app; only scanning happens in a separate process. Hosting plugins
   outside the app (out of process) is deferred. The autosave limits what is lost, and a project
   whose plugin crashes while it opens is not opened by itself the next time.
+- **Closing the app while it scans plugins can leave a process behind.** Scanning happens in a second,
+  hidden `TrackNest.exe`, which can hang if the app closes while it is loading a plugin. It was seen with
+  Guitar Rig 7. New plugins are scanned when the app starts, so this is most likely in the first seconds
+  after the first start. The process keeps `TrackNest.exe` in use, and an update cannot be installed until
+  it is gone: end it in the Task Manager, or restart Windows if that does not help. To avoid it, let the
+  scan finish before you close the app.
 - **Every VST3 plugin has an Editor button**, even one that has no window of its own. The app says
   so when you press it. Asking the plugin beforehand can take most of a second, and crashes some.
 - **Loading a plugin freezes the window until it is ready**, about 3 s for AmpliTube 5, and so does
